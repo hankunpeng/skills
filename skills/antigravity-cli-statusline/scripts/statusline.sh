@@ -1,94 +1,11 @@
 #!/bin/bash
-# 读取标准输入的 JSON 数据
-read -r JSON_INPUT
+# Antigravity CLI 自定义状态栏脚本
+# 1. 优先使用 .quota[...].reset_time 减去当前系统时间动态计算剩余秒数，缺失或解析失败时回退至 reset_in_seconds。
+# 2. 单次 exec jq 完成全部 JSON 解析（兼容单行与多行输入）、CJK/宽 Emoji 列宽计算与 6 级响应式降级。
 
-# 使用 jq 解析当前工作目录、模型名称、终端宽度、agent_state 等
-cwd_full=$(echo "$JSON_INPUT" | jq -r '.cwd // ""')
-model_name=$(echo "$JSON_INPUT" | jq -r '.model.display_name // "Gemini"')
-terminal_width=$(echo "$JSON_INPUT" | jq -r '.terminal_width // 80')
-agent_state=$(echo "$JSON_INPUT" | jq -r '.agent_state // "idle"')
+PATH="${PATH}:/opt/homebrew/bin:/usr/local/bin"
 
-# Determine the quota group based on the model name
-if [[ "$model_name" =~ [Aa]rgon ]]; then
-  quota_group="argon"
-elif [[ "$model_name" =~ [Cc]laude|[Ss]onnet|[Oo]pus|[Hh]aiku|[Gg][Pp][Tt]|[Oo][Ss][Ss]|3[Pp] ]]; then
-  quota_group="3p"
-else
-  quota_group="gemini"
-fi
-
-case "$quota_group" in
-  argon)
-    bucket_5h_expr='.quota["gemini-argon-wtu-5h"] // .quota["gemini-argon-5h"] // ([.quota // {} | to_entries[] | select(.key | test("argon.*5h$")) | .value][0])'
-    bucket_weekly_expr='.quota["gemini-argon-wtu-weekly"] // .quota["gemini-argon-weekly"] // ([.quota // {} | to_entries[] | select(.key | test("argon.*weekly$")) | .value][0])'
-    ;;
-  3p)
-    bucket_5h_expr='.quota["3p-5h"]'
-    bucket_weekly_expr='.quota["3p-weekly"]'
-    ;;
-  *)
-    bucket_5h_expr='.quota["gemini-5h"]'
-    bucket_weekly_expr='.quota["gemini-weekly"]'
-    ;;
-esac
-
-# 解析 5H 配额与刷新时间（仅当对应 bucket 存在时显示）
-has_5h_quota=$(echo "$JSON_INPUT" | jq -r "if (${bucket_5h_expr}) != null then 1 else 0 end")
-if [ "$has_5h_quota" -eq 1 ]; then
-  quota_5h_pct=$(echo "$JSON_INPUT" | jq -r "(${bucket_5h_expr}).remaining_fraction // 0 | . * 10000 | round / 100")
-  quota_5h_reset_sec=$(echo "$JSON_INPUT" | jq -r "(${bucket_5h_expr}).reset_in_seconds // 0")
-  if [ "$quota_5h_reset_sec" -gt 0 ]; then
-    hours_5h=$((quota_5h_reset_sec / 3600))
-    minutes_5h=$(((quota_5h_reset_sec % 3600) / 60))
-    if [ "$hours_5h" -lt 1 ]; then
-      emoji_5h="⌛"
-    else
-      emoji_5h="⏳"
-    fi
-    has_5h_timer=1
-    time_5h_str="${hours_5h}h ${minutes_5h}m"
-  else
-    has_5h_timer=0
-    time_5h_str=""
-  fi
-else
-  quota_5h_pct=0
-  has_5h_timer=0
-  time_5h_str=""
-fi
-
-# 解析 Weekly (7D) 配额与刷新时间（仅当对应 bucket 存在时显示）
-has_weekly_quota=$(echo "$JSON_INPUT" | jq -r "if (${bucket_weekly_expr}) != null then 1 else 0 end")
-if [ "$has_weekly_quota" -eq 1 ]; then
-  quota_weekly_pct=$(echo "$JSON_INPUT" | jq -r "(${bucket_weekly_expr}).remaining_fraction // 0 | . * 10000 | round / 100")
-  quota_weekly_reset_sec=$(echo "$JSON_INPUT" | jq -r "(${bucket_weekly_expr}).reset_in_seconds // 0")
-  if [ "$quota_weekly_reset_sec" -gt 0 ]; then
-    weekly_days=$((quota_weekly_reset_sec / 86400))
-    weekly_hours=$(((quota_weekly_reset_sec % 86400) / 3600))
-    weekly_minutes=$(((quota_weekly_reset_sec % 3600) / 60))
-    if [ "$weekly_days" -gt 0 ]; then
-      weekly_time_str="${weekly_days}d ${weekly_hours}h"
-    else
-      weekly_time_str="${weekly_hours}h ${weekly_minutes}m"
-    fi
-    if [ $((quota_weekly_reset_sec / 3600)) -lt 1 ]; then
-      emoji_weekly="⌛"
-    else
-      emoji_weekly="⏳"
-    fi
-    has_weekly_timer=1
-  else
-    has_weekly_timer=0
-    weekly_time_str=""
-  fi
-else
-  quota_weekly_pct=0
-  has_weekly_timer=0
-  weekly_time_str=""
-fi
-
-# 获取家目录（格式化 ~）
-home_dir="$HOME"
+home_dir="${HOME:-}"
 if [ -z "$home_dir" ]; then
   username="${USER:-$(whoami)}"
   home_dir=$(eval echo "~$username")
@@ -100,191 +17,162 @@ if [ -z "$home_dir" ]; then
     fi
   fi
 fi
-cwd_formatted=$(echo "$cwd_full" | sed "s|^$home_dir|~|")
+home_dir="${home_dir%/}"
 
-# Color definitions (24-bit TrueColor)
-COLOR_RESET="\033[0m"
-COLOR_MS_RED="\033[38;2;242;80;34m"    # #F25022
-COLOR_MS_YELLOW="\033[38;2;255;185;0m" # #FFB900
-COLOR_MS_GREEN="\033[38;2;127;186;0m"  # #7FBA00
-SEP_COLOR="\033[32m|\033[0m"
-
-# Context window tokens
-context_used_pct=$(echo "$JSON_INPUT" | jq -r '.context_window.used_percentage // 0 | . * 10 | round / 10')
-context_tokens_formatted=$(echo "$JSON_INPUT" | jq -r 'if .context_window then (if (.context_window.total_input_tokens // 0) >= 1000000 then "\((.context_window.total_input_tokens/1000000 | round))M" else "\((.context_window.total_input_tokens/1000 | round))k" end) else "0k" end')
-context_limit_formatted=$(echo "$JSON_INPUT" | jq -r 'if .context_window then (if (.context_window.context_window_size // 0) >= 1000000 then "\((.context_window.context_window_size/1000000 | round))M" else "\((.context_window.context_window_size/1000 | round))k" end) else "0k" end')
-
-# 上下文窗口颜色
-if awk -v pct="${context_used_pct:-0}" 'BEGIN { exit !(pct <= 10) }'; then
-  color_context="$COLOR_MS_GREEN"
-elif awk -v pct="${context_used_pct:-0}" 'BEGIN { exit !(pct <= 20) }'; then
-  color_context="$COLOR_MS_YELLOW"
-else
-  color_context="$COLOR_MS_RED"
-fi
-
-# 5H 余量颜色
-if awk -v pct="${quota_5h_pct:-100}" 'BEGIN { exit !(pct <= 30) }'; then
-  color_5h="$COLOR_MS_RED"
-elif awk -v pct="${quota_5h_pct:-100}" 'BEGIN { exit !(pct <= 60) }'; then
-  color_5h="$COLOR_MS_YELLOW"
-else
-  color_5h="$COLOR_MS_GREEN"
-fi
-
-# 7D 余量颜色
-if awk -v pct="${quota_weekly_pct:-100}" 'BEGIN { exit !(pct <= 30) }'; then
-  color_weekly="$COLOR_MS_RED"
-elif awk -v pct="${quota_weekly_pct:-100}" 'BEGIN { exit !(pct <= 60) }'; then
-  color_weekly="$COLOR_MS_YELLOW"
-else
-  color_weekly="$COLOR_MS_GREEN"
-fi
-
-# 左侧原生状态文本
-if [ "$agent_state" = "idle" ] || [ -z "$agent_state" ]; then
-  left_text="? for shortcuts"
-else
-  left_text="${agent_state}..."
-fi
-
-# 计算显示宽度（中文字符/宽 emoji 按 2 列宽计算）
-calc_width() {
-  local str="$1"
-  local len=${#str}
-  local emoji_extra=$(echo "$str" | grep -o -E '[📂📜⏳⌛]' | wc -l | tr -d ' ')
-  echo $(( len + emoji_extra ))
-}
-
-# 响应式宽度自适应（单行保障，按优先级逐级精简）
-show_weekly_timer=$has_weekly_timer
-show_5h_timer=$has_5h_timer
-show_tokens_detail=1
-active_model="$model_name"
-active_cwd="$cwd_formatted"
-
-build_right() {
-  local p_cwd="📂 ${active_cwd}"
-  local p_model="● ${active_model}"
-  local p_ctx
-  if [ "$show_tokens_detail" -eq 1 ]; then
-    p_ctx="📜 ${context_used_pct}% (${context_tokens_formatted}/${context_limit_formatted})"
-  else
-    p_ctx="📜 ${context_used_pct}%"
-  fi
-  local result="${p_cwd} | ${p_model} | ${p_ctx}"
-
-  if [ "$has_5h_quota" -eq 1 ]; then
-    local p_5h
-    if [ "$show_5h_timer" -eq 1 ]; then
-      p_5h="${emoji_5h} ${time_5h_str} | 5H: ${quota_5h_pct}%"
+exec jq -r --arg home "$home_dir" '
+  # 解析配额桶剩余重置秒数：优先用 reset_time - now 实时计算，失败或缺失时回退 reset_in_seconds
+  def parse_reset_sec($b):
+    if $b == null then 0
+    elif ($b.reset_time // "") != "" then
+      (
+        try (
+          ($b.reset_time
+            | sub("\\.[0-9]+(?<tz>Z|[+-][0-9]{2}:[0-9]{2})$"; "\(.tz)")
+          ) as $s
+          | if ($s | test("Z$")) then
+              ($s | fromdateiso8601) - now
+            elif ($s | test("[+-][0-9]{2}:[0-9]{2}$")) then
+              (($s[0:19] + "Z") | fromdateiso8601)
+              - (
+                  (if $s[19:20] == "+" then 1 else -1 end)
+                  * (($s[20:22] | tonumber) * 3600 + ($s[23:25] | tonumber) * 60)
+                )
+              - now
+            else
+              ($b.reset_in_seconds // 0)
+            end
+        ) catch ($b.reset_in_seconds // 0)
+      ) | floor | if . < 0 then 0 else . end
     else
-      p_5h="5H: ${quota_5h_pct}%"
-    fi
-    result="${result} | ${p_5h}"
-  fi
+      ($b.reset_in_seconds // 0) | floor | if . < 0 then 0 else . end
+    end;
 
-  if [ "$has_weekly_quota" -eq 1 ]; then
-    local p_weekly
-    if [ "$show_weekly_timer" -eq 1 ]; then
-      p_weekly="${emoji_weekly} ${weekly_time_str} | 7D: ${quota_weekly_pct}%"
-    else
-      p_weekly="7D: ${quota_weekly_pct}%"
-    fi
-    result="${result} | ${p_weekly}"
-  fi
+  # 计算终端显示列宽（宽 Emoji 📂📜⏳⌛ 与中日韩全角字符按 2 列宽计）
+  def display_width:
+    [ explode[] |
+      if . == 128194 or . == 128220 or . == 9203 or . == 8987
+         or (. >= 19968 and . <= 40959)
+         or (. >= 12288 and . <= 12351)
+         or (. >= 65281 and . <= 65376)
+      then 2 else 1 end
+    ] | add // 0;
 
-  echo "$result"
-}
+  def fmt_tokens($n):
+    if $n >= 1000000 then "\(($n / 1000000) | round)M"
+    else "\(($n / 1000) | round)k"
+    end;
 
-plain_right=$(build_right)
-right_w=$(calc_width "$plain_right")
-left_w=${#left_text}
-needed=$(( left_w + 2 + right_w ))
+  # 24-bit TrueColor 颜色阈值
+  def quota_color($pct):
+    if $pct <= 30 then "\u001b[38;2;242;80;34m"    # #F25022
+    elif $pct <= 60 then "\u001b[38;2;255;185;0m"  # #FFB900
+    else "\u001b[38;2;127;186;0m"                  # #7FBA00
+    end;
 
-# 降级策略 1：如果空间不足，移除 7D 刷新倒计时
-if [ "$needed" -gt "$terminal_width" ] && [ "$show_weekly_timer" -eq 1 ]; then
-  show_weekly_timer=0
-  plain_right=$(build_right)
-  right_w=$(calc_width "$plain_right")
-  needed=$(( left_w + 2 + right_w ))
-fi
+  def ctx_color($pct):
+    if $pct <= 10 then "\u001b[38;2;127;186;0m"    # #7FBA00
+    elif $pct <= 20 then "\u001b[38;2;255;185;0m"  # #FFB900
+    else "\u001b[38;2;242;80;34m"                  # #F25022
+    end;
 
-# 降级策略 2：如果空间仍不足，移除 5H 刷新倒计时
-if [ "$needed" -gt "$terminal_width" ] && [ "$show_5h_timer" -eq 1 ]; then
-  show_5h_timer=0
-  plain_right=$(build_right)
-  right_w=$(calc_width "$plain_right")
-  needed=$(( left_w + 2 + right_w ))
-fi
+  (.cwd // "") as $cwd_full
+  | (if ($home != "" and ($cwd_full == $home or ($cwd_full | startswith($home + "/"))))
+     then "~" + ($cwd_full[($home | length):])
+     else $cwd_full end) as $cwd_formatted
+  | ($cwd_full | sub("/+$"; "") | split("/") | last // "") as $cwd_base
+  | (.model.display_name // "Gemini") as $model_name
+  | (.terminal_width // 80) as $term_w
+  | (.agent_state // "idle") as $agent_state
 
-# 降级策略 3：如果空间仍不足，隐藏 token 具体数量 (15k/1M)，仅保留百分比
-if [ "$needed" -gt "$terminal_width" ] && [ "$show_tokens_detail" -eq 1 ]; then
-  show_tokens_detail=0
-  plain_right=$(build_right)
-  right_w=$(calc_width "$plain_right")
-  needed=$(( left_w + 2 + right_w ))
-fi
+  # 根据模型名称匹配配额组
+  | (if ($model_name | test("[Aa]rgon")) then "argon"
+     elif ($model_name | test("[Cc]laude|[Ss]onnet|[Oo]pus|[Hh]aiku|[Gg][Pp][Tt]|[Oo][Ss][Ss]|3[Pp]")) then "3p"
+     else "gemini" end) as $qgroup
 
-# 降级策略 4：如果路径过长，精简路径为 .../<dirname>
-if [ "$needed" -gt "$terminal_width" ] && [ ${#active_cwd} -gt 15 ]; then
-  active_cwd=".../$(basename "$cwd_full")"
-  plain_right=$(build_right)
-  right_w=$(calc_width "$plain_right")
-  needed=$(( left_w + 2 + right_w ))
-fi
+  | (if $qgroup == "argon" then
+       (.quota["gemini-argon-wtu-5h"] // .quota["gemini-argon-5h"] // ([.quota // {} | to_entries[] | select(.key | test("argon.*5h$")) | .value][0]))
+     elif $qgroup == "3p" then .quota["3p-5h"]
+     else .quota["gemini-5h"] end) as $b5h
 
-# 降级策略 5：精简模型后缀（去除 (High)/(Medium)/(Low)）
-if [ "$needed" -gt "$terminal_width" ]; then
-  active_model=$(echo "$active_model" | sed -E 's/ \(High\)|\(Medium\)|\(Low\)//')
-  plain_right=$(build_right)
-  right_w=$(calc_width "$plain_right")
-  needed=$(( left_w + 2 + right_w ))
-fi
+  | (if $qgroup == "argon" then
+       (.quota["gemini-argon-wtu-weekly"] // .quota["gemini-argon-weekly"] // ([.quota // {} | to_entries[] | select(.key | test("argon.*weekly$")) | .value][0]))
+     elif $qgroup == "3p" then .quota["3p-weekly"]
+     else .quota["gemini-weekly"] end) as $b7d
 
-# 降级策略 6：左侧提示缩短为 ?
-if [ "$needed" -gt "$terminal_width" ] && [ "$left_text" = "? for shortcuts" ]; then
-  left_text="?"
-  left_w=1
-  needed=$(( left_w + 2 + right_w ))
-fi
+  # 5H 配额与动态倒计时
+  | ($b5h != null and (($b5h.disabled // false) | not)) as $has_5h
+  | (if $has_5h then (($b5h.remaining_fraction // 0) * 10000 | round / 100) else 0 end) as $q5h_pct
+  | (if $has_5h then parse_reset_sec($b5h) else 0 end) as $q5h_sec
+  | ($has_5h and $q5h_sec > 0) as $has_5h_timer
+  | (($q5h_sec / 3600) | floor) as $h5
+  | ((($q5h_sec % 3600) / 60) | floor) as $m5
+  | (if $h5 < 1 then "⌛" else "⏳" end) as $emoji_5h
+  | (if $has_5h_timer then "\($h5)h \($m5)m" else "" end) as $time_5h_str
 
-# 计算左侧与右侧之间的空格填充量
-padding_count=$(( terminal_width - left_w - right_w ))
-if [ "$padding_count" -lt 1 ]; then
-  padding_count=1
-fi
-padding=$(printf '%*s' "$padding_count" "")
+  # Weekly (7D) 配额与动态倒计时
+  | ($b7d != null and (($b7d.disabled // false) | not)) as $has_7d
+  | (if $has_7d then (($b7d.remaining_fraction // 0) * 10000 | round / 100) else 0 end) as $q7d_pct
+  | (if $has_7d then parse_reset_sec($b7d) else 0 end) as $q7d_sec
+  | ($has_7d and $q7d_sec > 0) as $has_7d_timer
+  | (($q7d_sec / 86400) | floor) as $d7
+  | ((($q7d_sec % 86400) / 3600) | floor) as $h7
+  | ((($q7d_sec % 3600) / 60) | floor) as $m7
+  | (if (($q7d_sec / 3600) | floor) < 1 then "⌛" else "⏳" end) as $emoji_7d
+  | (if $has_7d_timer then (if $d7 > 0 then "\($d7)d \($h7)h" else "\($h7)h \($m7)m" end) else "" end) as $time_7d_str
 
-# 构建带颜色的右侧渲染内容
-colored_cwd="📂 \033[34m${active_cwd}\033[0m"
-colored_model="\033[32m●\033[0m \033[37m${active_model}\033[0m"
+  # 上下文窗口 Token 统计
+  | ((.context_window.used_percentage // 0) * 10 | round / 10) as $ctx_pct
+  | (if .context_window then fmt_tokens(.context_window.total_input_tokens // 0) else "0k" end) as $ctx_tok
+  | (if .context_window then fmt_tokens(.context_window.context_window_size // 0) else "0k" end) as $ctx_lim
 
-if [ "$show_tokens_detail" -eq 1 ]; then
-  colored_ctx="${color_context}📜 ${context_used_pct}% (${context_tokens_formatted}/${context_limit_formatted})\033[0m"
-else
-  colored_ctx="${color_context}📜 ${context_used_pct}%\033[0m"
-fi
+  | (if ($agent_state == "idle" or $agent_state == "") then "? for shortcuts" else "\($agent_state)..." end) as $init_left
 
-right_colored="${colored_cwd} ${SEP_COLOR} ${colored_model} ${SEP_COLOR} ${colored_ctx}"
+  | def build_plain($st):
+      "📂 \($st.cwd) | ● \($st.model) | "
+      + (if $st.tok_detail then "📜 \($ctx_pct)% (\($ctx_tok)/\($ctx_lim))" else "📜 \($ctx_pct)%" end)
+      + (if $has_5h then
+           (if $st.t5 then " | \($emoji_5h) \($time_5h_str) | 5H: \($q5h_pct)%" else " | 5H: \($q5h_pct)%" end)
+         else "" end)
+      + (if $has_7d then
+           (if $st.t7 then " | \($emoji_7d) \($time_7d_str) | 7D: \($q7d_pct)%" else " | 7D: \($q7d_pct)%" end)
+         else "" end);
 
-if [ "$has_5h_quota" -eq 1 ]; then
-  if [ "$show_5h_timer" -eq 1 ]; then
-    colored_5h="${emoji_5h} ${time_5h_str} ${SEP_COLOR} ${color_5h}5H: ${quota_5h_pct}%\033[0m"
-  else
-    colored_5h="${color_5h}5H: ${quota_5h_pct}%\033[0m"
-  fi
-  right_colored="${right_colored} ${SEP_COLOR} ${colored_5h}"
-fi
+    def fits($st):
+      (($st.left | display_width) + 2 + (build_plain($st) | display_width)) <= $term_w;
 
-if [ "$has_weekly_quota" -eq 1 ]; then
-  if [ "$show_weekly_timer" -eq 1 ]; then
-    colored_weekly="${emoji_weekly} ${weekly_time_str} ${SEP_COLOR} ${color_weekly}7D: ${quota_weekly_pct}%\033[0m"
-  else
-    colored_weekly="${color_weekly}7D: ${quota_weekly_pct}%\033[0m"
-  fi
-  right_colored="${right_colored} ${SEP_COLOR} ${colored_weekly}"
-fi
-
-# 输出唯一的单行状态栏
-printf "\033[90m%s\033[0m%s%b\n" "$left_text" "$padding" "$right_colored"
+    # 响应式宽度自适应（按优先级逐级精简）
+    {
+      cwd: $cwd_formatted,
+      model: $model_name,
+      tok_detail: true,
+      t5: $has_5h_timer,
+      t7: $has_7d_timer,
+      left: $init_left
+    }
+  | if (fits(.) | not) and .t7 then .t7 = false else . end
+  | if (fits(.) | not) and .t5 then .t5 = false else . end
+  | if (fits(.) | not) and .tok_detail then .tok_detail = false else . end
+  | if (fits(.) | not) and ((.cwd | length) > 15) then .cwd = ".../\($cwd_base)" else . end
+  | if (fits(.) | not) then .model = (.model | sub(" ?\\((Low|Medium|High|XHigh|Max)\\)"; "")) else . end
+  | if (fits(.) | not) and (.left == "? for shortcuts") then .left = "?" else . end
+  | . as $st
+  | (build_plain($st) | display_width) as $right_w
+  | ($st.left | display_width) as $left_w
+  | ([1, ($term_w - $left_w - $right_w)] | max) as $pad_n
+  | (" " * $pad_n) as $pad
+  | "\u001b[32m|\u001b[0m" as $sep
+  | ctx_color($ctx_pct) as $c_ctx
+  | quota_color($q5h_pct) as $c_5h
+  | quota_color($q7d_pct) as $c_7d
+  | (
+      "📂 \u001b[34m\($st.cwd)\u001b[0m \($sep) \u001b[32m●\u001b[0m \u001b[37m\($st.model)\u001b[0m \($sep) "
+      + (if $st.tok_detail then "\($c_ctx)📜 \($ctx_pct)% (\($ctx_tok)/\($ctx_lim))\u001b[0m" else "\($c_ctx)📜 \($ctx_pct)%\u001b[0m" end)
+      + (if $has_5h then
+           " \($sep) " + (if $st.t5 then "\($emoji_5h) \($time_5h_str) \($sep) \($c_5h)5H: \($q5h_pct)%\u001b[0m" else "\($c_5h)5H: \($q5h_pct)%\u001b[0m" end)
+         else "" end)
+      + (if $has_7d then
+           " \($sep) " + (if $st.t7 then "\($emoji_7d) \($time_7d_str) \($sep) \($c_7d)7D: \($q7d_pct)%\u001b[0m" else "\($c_7d)7D: \($q7d_pct)%\u001b[0m" end)
+         else "" end)
+    ) as $right_colored
+  | "\u001b[90m\($st.left)\u001b[0m\($pad)\($right_colored)"
+'

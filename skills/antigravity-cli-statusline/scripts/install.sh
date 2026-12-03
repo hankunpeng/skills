@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 # Target paths
 CLI_DIR="$HOME/.gemini/antigravity-cli"
@@ -17,9 +17,18 @@ echo "Script installed to $STATUSLINE_DEST."
 
 echo "Updating settings.json..."
 if [ -f "$SETTINGS_FILE" ]; then
-  # Use jq to update settings.json
   if command -v jq >/dev/null 2>&1; then
-    jq '.statusLine.type = "command" | .statusLine.command = "'"$STATUSLINE_DEST"'" | .statusLine.enabled = true | .statusLine.refreshInterval = 30' "$SETTINGS_FILE" > "$SETTINGS_FILE.tmp"
+    umask 077
+    jq --arg dest "$STATUSLINE_DEST" '
+      .statusLine = (
+        (if (.statusLine | type) == "object" then .statusLine else {} end)
+        | del(.refreshInterval)
+        | .type = "command"
+        | .command = $dest
+        | .enabled = true
+      )
+    ' "$SETTINGS_FILE" > "$SETTINGS_FILE.tmp"
+    chmod 600 "$SETTINGS_FILE.tmp"
     mv "$SETTINGS_FILE.tmp" "$SETTINGS_FILE"
     echo "settings.json updated successfully."
   else
@@ -27,22 +36,21 @@ if [ -f "$SETTINGS_FILE" ]; then
     echo '  "statusLine": {'
     echo '    "type": "command",'
     echo "    \"command\": \"$STATUSLINE_DEST\","
-    echo '    "enabled": true,'
-    echo '    "refreshInterval": 30'
+    echo '    "enabled": true'
     echo '  }'
   fi
 else
-  # Create a new settings.json if it does not exist
+  umask 077
   cat <<EOF > "$SETTINGS_FILE"
 {
   "statusLine": {
     "type": "command",
     "command": "$STATUSLINE_DEST",
-    "enabled": true,
-    "refreshInterval": 30
+    "enabled": true
   }
 }
 EOF
+  chmod 600 "$SETTINGS_FILE"
   echo "Created new settings.json at $SETTINGS_FILE."
 fi
 
