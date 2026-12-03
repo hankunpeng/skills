@@ -124,6 +124,13 @@ npx skills add hankunpeng/skills --skill csc
   npx skills add hankunpeng/skills --skill project-init
   ```
 
+### 17. Socratic Tutor (`tutor`)
+* **Description**: Personal Socratic tutor that guides you to mastery through diagnostic placement, a persistent `0-5` skill map (`~/.tutor/`), dual-clock spaced review (calendar + every 4 questions), stuck-state circuit breaking, and a final mixed assessment. Pass a topic (`$tutor Raft consensus`), run bare `$tutor` on the active discussion, add a leading ISO 639-1 language flag right after `$tutor` / `/tutor` (for example, `$tutor -zh KV Cache` or `/tutor -en`; `zh` defaults to Simplified Chinese and `en` to American English), or trigger naturally with "teach me…" / "quiz me…".
+* **Installation**:
+  ```bash
+  npx skills add hankunpeng/skills --skill tutor
+  ```
+
 
 ---
 

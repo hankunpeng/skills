@@ -124,6 +124,13 @@ npx skills add hankunpeng/skills --skill csc
   npx skills add hankunpeng/skills --skill project-init
   ```
 
+### 17. 苏格拉底式导师 (`tutor`)
+* **说明**：通过苏格拉底式提问引导你真正掌握任意主题的私人导师：内置前置可观测判据与诊断定级、持久化 `0 ~ 5` 级技能图谱（`~/.tutor/`）、双时钟间隔复习（日历周期 + 会话内每 4 题无预警抽查）、连续失败熔断与终局综合考核。既可附带主题（如 `$tutor 注意力机制`），也可在讨论后单独发送 `$tutor` 围绕上文主题展开教学；紧跟 ISO 639-1 两字母语言参数（如 `$tutor -zh Raft consensus` 或 `/tutor -en`，其中 `zh` 默认简体中文、`en` 默认美国英语）可指定输出语言，亦支持「教我……」「考考我……」等自然语言触发。
+* **安装**：
+  ```bash
+  npx skills add hankunpeng/skills --skill tutor
+  ```
+
 
 ---
 
