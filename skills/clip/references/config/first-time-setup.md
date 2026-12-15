@@ -7,14 +7,15 @@ description: First-time setup flow for clip preferences
 
 ## Overview
 
-When no EXTEND.md is found, guide user through preference setup.
+When no EXTEND.md is found, guide user through preference setup **only for bare interactive invocations** (e.g., `/clip <url>` with no explicit options).
 
-**BLOCKING OPERATION**: This setup MUST complete before ANY other workflow steps. Do NOT:
-- Start converting URLs
-- Ask about URLs or output paths
-- Proceed to any conversion
+**Bypass rule (Non-blocking)**: Do **NOT** block or run this setup when:
+- The user already passed explicit intent/flags (such as `-g`, `-o`, `--output`, `--header`, `--download-media`, or `--localize-media`)
+- `clip` is invoked programmatically by another skill or script (e.g., `save-article`)
 
-ONLY ask the questions in this setup flow, save EXTEND.md, then continue.
+In those cases, proceed immediately with safe defaults (`auto` flavor, `./clip/` output dir, `frontmatter` header, `remote_fallback: 0`) and optionally add a brief one-line tip at the end showing how to save `EXTEND.md`.
+
+For bare interactive invocations with no `EXTEND.md`, batch the questions into a single `AskUserQuestion` call (or offer a quick-accept recommended preset), write `EXTEND.md`, then continue.
 
 ## Setup Flow
 
@@ -117,6 +118,8 @@ download_media: [ask/1/0]
 default_flavor: [auto/gfm/ofm]
 default_output_dir: [path or empty]
 folder_prefix: [optional folder prefix or empty]
+remote_fallback: [0/1]
+default_header: [frontmatter/card/both/none]
 ```
 
 ## Modifying Preferences Later

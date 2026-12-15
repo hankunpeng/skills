@@ -38,6 +38,7 @@ export type AdapterProcessResult =
       document: ExtractedDocument;
       media?: MediaAsset[];
       login?: AdapterLoginInfo;
+      rawHtmlTextLength?: number;
     }
   | {
       status: "needs_interaction";
@@ -60,6 +61,7 @@ export interface AdapterContext {
   timeoutMs: number;
   interactive: boolean;
   downloadMedia: boolean;
+  remoteFallback?: boolean;
 }
 
 export interface Adapter {

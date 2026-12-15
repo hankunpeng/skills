@@ -6,7 +6,8 @@
     "fetch": "./fetch"
   },
   "scripts": {
-    "reader": "bun ./lib/cli.ts"
+    "reader": "bun ./lib/cli.ts",
+    "test": "bun test ./test"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

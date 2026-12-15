@@ -42,7 +42,7 @@ export const genericAdapter: Adapter = {
 
     const snapshot = await captureNormalizedPageSnapshot(context.browser);
     const converted = await convertHtmlToMarkdown(snapshot.html, snapshot.finalUrl, {
-      enableRemoteMarkdownFallback: context.outputFormat === "markdown",
+      enableRemoteMarkdownFallback: Boolean(context.remoteFallback) && context.outputFormat === "markdown",
       preserveBase64Images: context.downloadMedia,
       flavor: context.flavor,
     });
@@ -70,6 +70,7 @@ export const genericAdapter: Adapter = {
       status: "ok",
       document,
       media: converted.media,
+      rawHtmlTextLength: converted.rawHtmlTextLength,
     };
   },
 };

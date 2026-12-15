@@ -44,14 +44,18 @@ Driven by `download_media` in EXTEND.md:
 
 ### Ask-Each-Time Flow
 
-1. Run the CLI **without** `--download-media` with `--output <path>` → markdown saved
-2. Check the saved markdown for remote media URLs (`https://` in image/video links)
+1. Run the CLI **without** `--download-media` (using `--auto-output` or `--output <path>`) → markdown saved, compact summary JSON printed to stdout with `outputPath` and `media.found`
+2. Check `media.found` in the summary JSON (or inspect the saved markdown for remote `https://` media URLs)
 3. **If no remote media found** → done, no prompt needed
 4. **If remote media found** → ask via `AskUserQuestion`:
    - header: "Media", question: "Download N images/videos to local files?"
    - "Yes" — Download to local directories
    - "No" — Keep remote URLs
-5. If the user confirms → run the CLI **again** with `--download-media --output <same-path>` (overwrites markdown with localized links)
+5. If the user confirms → run the CLI in **offline localization mode** (no Chrome relaunch):
+   ```bash
+   ${READER} --localize-media <saved-path>
+   ```
+   This downloads remote media concurrently with timeout protection and rewrites links in-place using the resolved flavor (`gfm` or `ofm`).
 
 ### Media Layout
 
@@ -64,15 +68,29 @@ When `--download-media` is enabled:
 
 ## Output Format
 
-Markdown to stdout (or file with `--output`), formatted according to the resolved flavor (`gfm` or `ofm`).
+- **Stdout-only mode** (no `--output`, `--output-dir`, `--auto-output`, or `--folder-prefix`): prints full Markdown (or full JSON with `--format json`) to stdout.
+- **File output mode** (`--output`, `--output-dir`, `--auto-output`, or `--folder-prefix`): writes the Markdown/JSON to disk and prints a **compact summary JSON** to stdout (unless `--quiet` or `--print-content` is passed):
+  - `status` — `"ok"`
+  - `outputPath` — final resolved file path on disk (after conflict handling)
+  - `adapter` — which adapter handled the URL
+  - `flavor` — resolved Markdown flavor (`"gfm"` or `"ofm"`)
+  - `header` — resolved header style (`"frontmatter"`, `"card"`, `"both"`, or `"none"`)
+  - `title` / `url` — extracted title and canonical URL
+  - `stats` — `{ wordCount, cjkChars, latinWords, readingTimeMinutes, detectedLanguage }`
+  - `media` — `{ found, downloadedImages, downloadedVideos, failed }`
+  - `quality` — `{ status, score, issues, needsReview }`
 
-JSON output (`--format json`) returns structured data:
+Full JSON output (`--format json` without file output, or written to disk with `--format json --output <file>`) returns:
 
 - `adapter` — which adapter handled the URL
 - `status` — `"ok"` or `"needs_interaction"`
+- `outputPath` — final file path (when saved to disk)
 - `flavor` — resolved Markdown flavor (`"gfm"` or `"ofm"`) on `"ok"` responses
+- `header` — resolved header style (`"frontmatter"`, `"card"`, `"both"`, or `"none"`)
 - `login` — login state detection (`logged_in`, `logged_out`, `unknown`)
 - `interaction` — interaction gate details (kind, provider, prompt)
+- `stats` — word count, CJK/Latin counts, reading time, detected language
+- `quality` — programmatic quality report (`status`, `score`, `issues`, `needsReview`)
 - `document` — structured content (url, title, author, publishedAt, content blocks, metadata)
 - `media` — collected media assets with url, kind, role
 - `markdown` — converted markdown text

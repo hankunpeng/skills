@@ -70,17 +70,17 @@ Check EXTEND.md in priority order — the first one found wins:
 
 | Result | Action |
 |--------|--------|
-| Found | Read, parse, apply settings |
-| Not found | **MUST** run first-time setup (see below) — do NOT silently create defaults |
+| Found | Read, parse, apply settings (CLI natively parses all supported keys) |
+| Not found | If the user passed explicit flags (`-g`/`-o`/`--output`/`--header`/`--download-media`/`--localize-media`) or another skill invoked `clip` programmatically, **do NOT block** — proceed immediately with safe defaults and add a brief optional note about saving `EXTEND.md`. Only run first-time setup when the user interactively invokes bare `/clip <url>` or `$clip <url>` with no `EXTEND.md` |
 
-**EXTEND.md supports**: download media by default, default Markdown flavor, default output directory, optional folder prefix.
+**EXTEND.md supports**: download media by default, default Markdown flavor, default output directory, optional folder prefix, remote fallback opt-in, default header style.
 
-### First-Time Setup ⛔ BLOCKING
+### First-Time Setup (Interactive Bare Invocation Only)
 
-When EXTEND.md is not found, you **MUST** use `AskUserQuestion` to gather preferences before creating EXTEND.md. **NEVER** create EXTEND.md with silent defaults. Generation is BLOCKED until setup completes. Batch all four questions into a single call:
+When EXTEND.md is not found **and** the user ran a bare interactive `/clip <url>` (no explicit flags / non-programmatic), use `AskUserQuestion` to gather preferences before creating EXTEND.md. Offer a quick-accept recommended option or batch all questions into a single call:
 
 - **Q1 — Media** (header "Media"): "How to handle images and videos in pages?"
-  - "Ask each time (Recommended)" — Prompt after each save
+  - "Ask each time (Recommended)" — Prompt after each save, then run `--localize-media` offline if confirmed
   - "Always download" — Download to local `imgs/` and `videos/`
   - "Never download" — Keep remote URLs
 - **Q2 — Flavor** (header "Flavor"): "Default Markdown flavor when no `-g` or `-o` flag is passed?"
@@ -103,19 +103,25 @@ Full template: [references/config/first-time-setup.md](references/config/first-t
 
 | Key | Default | Values | Description |
 |-----|---------|--------|-------------|
-| `download_media` | `ask` | `ask` / `1` / `0` | `ask` = prompt each time, `1` = always, `0` = never |
+| `download_media` | `ask` | `ask` / `1` / `0` | `ask` = prompt each time, `1` = always (when saving to file), `0` = never |
 | `default_flavor` | `auto` | `auto` / `gfm` / `ofm` | `auto` = `ofm` when `.obsidian/` is detected else `gfm` |
-| `default_output_dir` | empty | path or empty | Default output directory (empty = `./clip/`) |
-| `folder_prefix` | empty | string or empty | Custom folder name prefix (e.g., `learncpp-chapter-0-getting-started-`). When set, omits the intermediate `{domain}/` directory and names the article folder `{folder_prefix}{section}-{slug}` (if page title starts with `X.Y — ...`) or `{folder_prefix}{slug}` |
+| `default_output_dir` | empty | path or empty | Default output directory used by `--auto-output` (empty = `./clip/`) |
+| `folder_prefix` | empty | string or empty | Custom folder name prefix (e.g., `learncpp-chapter-0-getting-started-`). Omits `{domain}/` and names the folder `{folder_prefix}{section}-{slug}` when title starts with `X.Y — ...` |
+| `remote_fallback` | `0` | `0` / `1` | Allow falling back to `defuddle.md` for public, non-sensitive URLs when local extraction is weak |
+| `default_header` | `frontmatter` | `frontmatter` / `card` / `both` / `none` | Default document header style (`frontmatter` = YAML, `card` = readable blockquote metadata card) |
 
 **EXTEND.md → CLI mapping**:
 
-| EXTEND.md key | CLI argument | Notes |
-|---------------|-------------|-------|
-| `download_media: 1` | `--download-media` | Requires `--output` (or `--output-dir` / `EXTEND.md` output settings) |
-| `default_flavor: gfm \| ofm` | `--flavor gfm \| ofm` | CLI `-g` / `-o` / `--flavor` always overrides `EXTEND.md`; `auto` falls back to `.obsidian/` vault detection else `gfm` |
-| `default_output_dir: ./posts/` | Agent constructs `--output ./posts/{domain}/{slug}/{slug}.md` | Agent generates path, not a direct flag |
-| `folder_prefix: learncpp-chapter-0-getting-started-` | Agent constructs/renames folder to `{base_dir}/{folder_prefix}{section}-{slug}/{slug}.md` | Omits `{domain}/` layer; auto-extracts section number `Y` from `X.Y — Title` if present |
+The CLI natively reads all 6 keys from `EXTEND.md`. Explicit CLI flags always override `EXTEND.md`:
+
+| EXTEND.md key | CLI override | Notes |
+|---------------|--------------|-------|
+| `download_media: 1 \| 0` | `--download-media` / `--no-download-media` | Ignored in stdout-only mode; applies automatically when saving to a file |
+| `default_flavor: gfm \| ofm` | `-g` / `-o` / `--flavor` | `auto` falls back to `.obsidian/` vault detection else `gfm` |
+| `default_output_dir: ./posts/` | `--auto-output` / `--output-dir` / `--output` | Pass `--auto-output` to let CLI resolve the path and handle conflicts |
+| `folder_prefix: ...` | `--folder-prefix` | Handled natively by CLI after page title is known (no manual `mv` needed) |
+| `remote_fallback: 1 \| 0` | `--remote-fallback` / `--no-remote-fallback` | Default `0`; private/localhost/sensitive URLs are always blocked |
+| `default_header: ...` | `--header <frontmatter\|card\|both\|none>` | Default `frontmatter` |
 
 **Value priority**: CLI arguments → EXTEND.md → vault auto-detection → skill defaults.
 
@@ -125,24 +131,33 @@ Full template: [references/config/first-time-setup.md](references/config/first-t
 # Default: headless capture with ad removal, auto-detects .obsidian/ (ofm) else gfm, markdown to stdout
 ${READER} <url>
 
+# Auto-generate path from EXTEND.md (default ./clip/{domain}/{slug}/{slug}.md) with conflict renaming
+${READER} <url> --auto-output --download-media
+
 # Force GitHub Flavored Markdown or Obsidian Flavored Markdown
 ${READER} <url> -g --output article.md
 ${READER} <url> -o --output note.md --download-media
 
-# Explicit --flavor option
-${READER} <url> --flavor ofm --output note.md
+# Readable GitHub metadata card header (with word count & reading time)
+${READER} <url> --auto-output --header card --download-media
+
+# Offline media localization on an already-saved Markdown file (no Chrome launch)
+${READER} --localize-media ./clip/example.com/article/article.md
 
 # Wait for interaction (login/CAPTCHA) — auto-detect and continue
-${READER} <url> --wait-for interaction --output article.md
+${READER} <url> --wait-for interaction --auto-output
 
 # Wait for interaction — manual control (Enter to continue)
-${READER} <url> --wait-for force --output article.md
+${READER} <url> --wait-for force --auto-output
+
+# Strict quality gate (exit code 2 if programmatic quality check fails)
+${READER} <url> --auto-output --strict
 
 # JSON output
 ${READER} <url> --format json --output article.json
 
 # Force specific adapter
-${READER} <url> --adapter youtube --output transcript.md
+${READER} <url> --adapter youtube --auto-output
 ```
 
 ## Options
@@ -153,51 +168,53 @@ ${READER} <url> --adapter youtube --output transcript.md
 | `-g`, `--gfm` | Output GitHub Flavored Markdown (`gfm`) |
 | `-o`, `--ofm` | Output Obsidian Flavored Markdown (`ofm`) |
 | `--flavor <type>` | Markdown flavor: `gfm` or `ofm` (overrides `EXTEND.md` and `.obsidian/` detection) |
-| `--output <path>` | Output file path (default: stdout) |
+| `--header <style>` | Header style: `frontmatter` (default), `card`, `both`, or `none` |
+| `--output <path>` | Output file path (prints compact summary JSON to stdout unless `--print-content` or `--quiet`) |
 | `--output-dir <dir>` | Base output directory when auto-generating output path |
+| `--auto-output` | Auto-generate output path from `EXTEND.md` `default_output_dir` (default `./clip`) and `folder_prefix` |
 | `--folder-prefix <str>` | Custom folder name prefix (omits domain folder and auto-inserts lesson number if title starts with `X.Y`) |
+| `--on-conflict <mode>` | Existing file conflict mode: `overwrite`, `rename`, or `fail` (default: `overwrite` for `--output`, `rename` for `--auto-output`/`--output-dir`) |
 | `--format <type>` | Output format: `markdown` (default) or `json` |
 | `--json` | Shorthand for `--format json` |
 | `--adapter <name>` | Force adapter: `x`, `youtube`, `hn`, or `generic` (default: auto-detect) |
-| `--headless` | Force headless Chrome (no visible window) |
+| `--download-media` | Download images/videos concurrently into `imgs/` and `videos/` with per-file timeout, then rewrite links |
+| `--no-download-media` | Skip media download even if `EXTEND.md` sets `download_media: 1` |
+| `--localize-media <file>` | Offline mode: download remote media in an existing Markdown file and rewrite links without launching Chrome |
+| `--media-dir <dir>` | Base directory for downloaded media (default: same as output file directory) |
+| `--remote-fallback` | Opt in to `defuddle.md` fallback on public, non-sensitive URLs when local extraction is weak |
+| `--no-remote-fallback` | Disable `defuddle.md` remote fallback (default) |
+| `--strict` | Exit with code `2` when programmatic quality gate reports `status: "fail"` |
+| `-q`, `--quiet` | Suppress stdout output |
+| `--print-content` | Print full Markdown/JSON to stdout even when saving to a file |
+| `--headless` | Launch headless Chrome (default when `--wait-for` is not set) |
+| `--no-headless` | Launch regular non-headless Chrome with `--no-startup-window` |
 | `--wait-for <mode>` | Interaction wait mode: `none` (default), `interaction`, or `force` |
 | `--wait-for-interaction` | Alias for `--wait-for interaction` |
 | `--wait-for-login` | Alias for `--wait-for interaction` |
-| `--timeout <ms>` | Page load timeout (default: 30000) |
+| `--timeout <ms>` | Page load or media download timeout (default: 30000) |
 | `--interaction-timeout <ms>` | Login/CAPTCHA wait timeout (default: 600000 = 10 min) |
 | `--interaction-poll-interval <ms>` | Poll interval for interaction checks (default: 1500) |
-| `--download-media` | Download images/videos to local `imgs/` and `videos/`, rewrite markdown links (uses `![[...]]` in `ofm` mode). Requires `--output` or output dir config |
-| `--media-dir <dir>` | Base directory for downloaded media (default: same as `--output` directory) |
 | `--cdp-url <url>` | Reuse existing Chrome DevTools Protocol endpoint |
 | `--browser-path <path>` | Custom Chrome/Chromium binary path |
-| `--chrome-profile-dir <path>` | Chrome user data directory (default: `CHROME_PROFILE_DIR` env or `./skills/chrome-profile`) |
+| `--chrome-profile-dir <path>` | Chrome user data directory (default: `CHROME_PROFILE_DIR` env or OS app data dir: macOS `~/Library/Application Support/skills/chrome-profile`, Linux `~/.local/share/skills/chrome-profile`, Windows `%APPDATA%\skills\chrome-profile`) |
 | `--debug-dir <dir>` | Write debug artifacts (document.json, markdown.md, page.html, network.json) |
 
 ## Agent Quality Gate
 
-**CRITICAL**: treat default headless capture as provisional. Some sites render differently in headless mode and can silently return low-quality content without failing the CLI.
+Every run includes a programmatic `quality` report (`status: "pass" | "warn" | "fail"`, `score`, `issues`, `needsReview`) and `stats` (`wordCount`, `readingTimeMinutes`, `detectedLanguage`) in the compact summary JSON printed to stdout when saving to a file.
 
-After every headless run, inspect the saved markdown. See [references/quality-gate.md](references/quality-gate.md) for the full checklist, recovery workflow, and capture-mode table. Read it whenever a run looks suspicious or the user asks about login/CAPTCHA handling.
+Inspect the saved markdown whenever `quality.needsReview` is `true` (or pass `--strict` to exit with code `2` on `"fail"`). See [references/quality-gate.md](references/quality-gate.md) for the full checklist, recovery workflow, and capture-mode table.
 
 ## Output Path Generation
 
-The agent must construct the output file path — `fetch` does not auto-generate paths unless `--output-dir` or `--folder-prefix` is passed.
+Pass `--auto-output` (optionally with `--output-dir`, `--folder-prefix`, or `--on-conflict`) so the CLI resolves the output path automatically after extracting the page title:
 
-**Algorithm**:
-1. Determine base directory from EXTEND.md `default_output_dir` or default `./clip/`
-2. Extract domain from URL (e.g., `example.com`)
-3. Generate slug from URL path or page title (kebab-case, 2-6 words)
-4. Check `folder_prefix` in EXTEND.md:
-   - **If `folder_prefix` is empty/unset**:
-     Construct `{base_dir}/{domain}/{slug}/{slug}.md` — each URL gets its own directory so media files stay isolated.
-   - **If `folder_prefix` is set** (e.g., `learncpp-chapter-0-getting-started-`):
-     - Omit the `{domain}/` intermediate directory.
-     - After fetching (or when the page title is known), check if the page `title` in frontmatter starts with a chapter/lesson number like `X.Y — ...` (e.g., `0.4 — Introduction to C++ development`).
-     - If `X.Y` is present and `folder_prefix` does not already include the lesson number, set `{folder_name}` = `{folder_prefix}{Y}-{slug}` (e.g., `learncpp-chapter-0-getting-started-4-introduction-to-c-development`); otherwise set `{folder_name}` = `{folder_prefix}{slug}`.
-     - Final path: `{base_dir}/{folder_name}/{slug}.md` (if `fetch` initially wrote to `{base_dir}/{folder_prefix}{slug}/{slug}.md` before the page title was known, automatically `mv` the directory to `{base_dir}/{folder_name}` **before** prompting or running `--download-media`).
-5. Conflict resolution: append timestamp `{folder_name}-YYYYMMDD-HHMMSS/{slug}-YYYYMMDD-HHMMSS.md`
-
-Pass the constructed path to `--output` (along with `-g` or `-o` if requested by the user). Media files (`--download-media`) are saved into subdirectories next to the markdown file, keeping each URL's assets self-contained.
+1. Uses `--output-dir` → `EXTEND.md` `default_output_dir` → `./clip`
+2. Derives a clean kebab-case slug from the URL path or title (skipping generic segments like `watch`/`item`/`index` and supporting CJK titles)
+3. If `folder_prefix` is unset: writes `{base_dir}/{domain}/{slug}/{slug}.md`
+4. If `folder_prefix` is set: omits `{domain}/`, extracts `Y` from `X.Y — Title` when present, and writes `{base_dir}/{folder_prefix}[{Y}-]{slug}/{slug}.md`
+5. Conflict handling (`--on-conflict rename`, default for auto-generated paths): appends `-YYYYMMDD-HHMMSS` to folder and filename automatically before downloading media
+6. Prints compact summary JSON containing the final `outputPath` to stdout (so the full article is not dumped into tool output)
 
 ## Adapters & Media
 

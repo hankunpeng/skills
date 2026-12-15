@@ -5,6 +5,7 @@ import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { collectMediaFromMarkdown } from "../media/markdown-media";
 import type { MediaAsset } from "../media/types";
+import { isSafeForRemoteFallback } from "../utils/url";
 import { purifyMarkdownAds, type MarkdownFlavor } from "./ad-blocker";
 import { cleanHtml } from "./html-cleaner";
 
@@ -32,6 +33,7 @@ export interface HtmlToMarkdownResult {
   markdown: string;
   rawHtml: string;
   cleanedHtml: string;
+  rawHtmlTextLength?: number;
   media: MediaAsset[];
   conversionMethod: string;
   fallbackReason?: string;
@@ -226,6 +228,7 @@ async function fetchDefuddleApiMarkdown(
       accept: "text/markdown,text/plain;q=0.9,*/*;q=0.1",
     },
     redirect: "follow",
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!response.ok) {
@@ -516,9 +519,15 @@ function hasMeaningfulMarkdownStructure(markdown: string): boolean {
 function shouldTryRemoteMarkdownFallback(
   markdown: string,
   html: string,
+  url: string,
   options: ConvertHtmlToMarkdownOptions,
 ): boolean {
   if (!options.enableRemoteMarkdownFallback) {
+    return false;
+  }
+
+  const safety = isSafeForRemoteFallback(url);
+  if (!safety.allowed) {
     return false;
   }
 
@@ -730,6 +739,8 @@ export async function convertHtmlToMarkdown(
     cleanedHtml = html;
   }
 
+  const rawHtmlTextLength = extractTextFromHtml(cleanedHtml).length;
+
   let selectedResult: HtmlToMarkdownResult;
   const defuddleResult = await tryDefuddleConversion(cleanedHtml, url, baseMetadata, flavor);
   if (defuddleResult.ok) {
@@ -741,6 +752,7 @@ export async function convertHtmlToMarkdown(
       ) {
         selectedResult = {
           ...fallbackResult,
+          rawHtmlTextLength,
           fallbackReason: "Readability/Turndown produced higher-quality markdown than Defuddle",
         };
       } else {
@@ -748,6 +760,7 @@ export async function convertHtmlToMarkdown(
           ...defuddleResult.result,
           rawHtml: html,
           cleanedHtml,
+          rawHtmlTextLength,
         };
       }
     } else {
@@ -755,16 +768,18 @@ export async function convertHtmlToMarkdown(
         ...defuddleResult.result,
         rawHtml: html,
         cleanedHtml,
+        rawHtmlTextLength,
       };
     }
   } else {
     selectedResult = {
       ...convertWithReadability(html, cleanedHtml, url, baseMetadata, flavor),
+      rawHtmlTextLength,
       fallbackReason: defuddleResult.reason,
     };
   }
 
-  if (!shouldTryRemoteMarkdownFallback(selectedResult.markdown, cleanedHtml, options)) {
+  if (!shouldTryRemoteMarkdownFallback(selectedResult.markdown, cleanedHtml, url, options)) {
     return selectedResult;
   }
 
@@ -777,6 +792,7 @@ export async function convertHtmlToMarkdown(
     ...remoteDefuddleResult.result,
     rawHtml: html,
     cleanedHtml,
+    rawHtmlTextLength,
     fallbackReason: buildRemoteFallbackReason(selectedResult, cleanedHtml),
   };
 }

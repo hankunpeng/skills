@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { connectChrome, type ChromeConnection } from "../browser/chrome-launcher";
 import { CdpClient } from "../browser/cdp-client";
@@ -12,7 +12,13 @@ import { genericAdapter, resolveAdapter } from "../adapters";
 import { isXSessionReady } from "../adapters/x/session";
 import type { MarkdownFlavor } from "../extract/ad-blocker";
 import type { ExtractedDocument } from "../extract/document";
-import { renderMarkdown } from "../extract/markdown-renderer";
+import { renderMarkdown, type HeaderStyle } from "../extract/markdown-renderer";
+import {
+  evaluateDocumentQuality,
+  QualityGateError,
+  type DocumentStats,
+  type QualityReport,
+} from "../extract/quality";
 import { downloadMediaAssets } from "../media/default-downloader";
 import { rewriteMarkdownMediaLinks } from "../media/markdown-media";
 import { createLogger } from "../utils/logger";
@@ -28,22 +34,31 @@ import type {
 
 export type WaitMode = "none" | "interaction" | "force";
 export type OutputFormat = "markdown" | "json";
+export type ConflictMode = "overwrite" | "rename" | "fail";
+export type DownloadMediaPreference = "ask" | "always" | "never";
 
 export interface ConvertCommandOptions {
   url?: string;
   output?: string;
   outputDir?: string;
   folderPrefix?: string;
+  autoOutput?: boolean;
+  onConflict?: ConflictMode;
   format: OutputFormat;
   flavor?: MarkdownFlavor;
+  header?: HeaderStyle;
   adapter?: string;
   debugDir?: string;
   cdpUrl?: string;
   browserPath?: string;
   chromeProfileDir?: string;
   headless: boolean;
-  downloadMedia: boolean;
+  downloadMedia?: boolean;
   mediaDir?: string;
+  remoteFallback?: boolean;
+  strict?: boolean;
+  quiet?: boolean;
+  printContent?: boolean;
   waitMode: WaitMode;
   interactionTimeoutMs: number;
   interactionPollIntervalMs: number;
@@ -68,12 +83,34 @@ interface ForceWaitSnapshot {
 interface SuccessfulConvertOutput {
   adapter: string;
   status: "ok";
+  outputPath?: string;
   flavor: MarkdownFlavor;
+  header: HeaderStyle;
   login?: AdapterLoginInfo;
+  stats: DocumentStats;
+  quality: QualityReport;
   media: MediaAsset[];
   downloads: Awaited<ReturnType<typeof downloadMediaAssets>> | null;
   document: ExtractedDocument;
   markdown: string;
+}
+
+export interface ConvertSummaryOutput {
+  status: "ok";
+  outputPath: string;
+  adapter: string;
+  flavor: MarkdownFlavor;
+  header: HeaderStyle;
+  title?: string;
+  url: string;
+  stats: DocumentStats;
+  media: {
+    found: number;
+    downloadedImages: number;
+    downloadedVideos: number;
+    failed: number;
+  };
+  quality: QualityReport;
 }
 
 interface InteractionRequiredOutput {
@@ -373,9 +410,17 @@ function printOutput(content: string): void {
 }
 
 export interface ExtendPreferences {
+  downloadMedia?: DownloadMediaPreference;
   defaultFlavor?: MarkdownFlavor | "auto";
   defaultOutputDir?: string;
   folderPrefix?: string;
+  remoteFallback?: boolean;
+  defaultHeader?: HeaderStyle;
+}
+
+export interface ResolvedOutputSpec {
+  path: string;
+  isAutoDir: boolean;
 }
 
 export function loadExtendPreferences(cwd: string = process.cwd()): ExtendPreferences {
@@ -403,18 +448,44 @@ export function loadExtendPreferences(cwd: string = process.cwd()): ExtendPrefer
         }
         const [, key, rawValue] = match;
         const value = rawValue.replace(/^["']|["']$/g, "").trim();
-        if (key === "default_output_dir" && value) {
+        if (!value) {
+          continue;
+        }
+        const normalized = value.toLowerCase();
+        if (key === "default_output_dir") {
           prefs.defaultOutputDir = value;
-        } else if (key === "folder_prefix" && value) {
+        } else if (key === "folder_prefix") {
           prefs.folderPrefix = value;
-        } else if (key === "default_flavor" && value) {
-          const normalized = value.toLowerCase();
+        } else if (key === "default_flavor") {
           if (normalized === "gfm" || normalized === "github") {
             prefs.defaultFlavor = "gfm";
           } else if (normalized === "ofm" || normalized === "obsidian") {
             prefs.defaultFlavor = "ofm";
           } else if (normalized === "auto") {
             prefs.defaultFlavor = "auto";
+          }
+        } else if (key === "download_media") {
+          if (normalized === "1" || normalized === "true" || normalized === "always" || normalized === "yes") {
+            prefs.downloadMedia = "always";
+          } else if (normalized === "0" || normalized === "false" || normalized === "never" || normalized === "no") {
+            prefs.downloadMedia = "never";
+          } else if (normalized === "ask") {
+            prefs.downloadMedia = "ask";
+          }
+        } else if (key === "remote_fallback") {
+          if (normalized === "1" || normalized === "true" || normalized === "yes") {
+            prefs.remoteFallback = true;
+          } else if (normalized === "0" || normalized === "false" || normalized === "no") {
+            prefs.remoteFallback = false;
+          }
+        } else if (key === "default_header") {
+          if (
+            normalized === "frontmatter" ||
+            normalized === "card" ||
+            normalized === "both" ||
+            normalized === "none"
+          ) {
+            prefs.defaultHeader = normalized;
           }
         }
       }
@@ -425,6 +496,13 @@ export function loadExtendPreferences(cwd: string = process.cwd()): ExtendPrefer
   }
 
   return {};
+}
+
+export function resolveHeaderStyle(
+  options: Pick<ConvertCommandOptions, "header">,
+  prefs: ExtendPreferences = loadExtendPreferences(),
+): HeaderStyle {
+  return options.header ?? prefs.defaultHeader ?? "frontmatter";
 }
 
 function hasObsidianAncestor(startDir: string): boolean {
@@ -475,7 +553,48 @@ export function resolveMarkdownFlavor(
   return "gfm";
 }
 
-function deriveSlug(url: URL, title?: string): string {
+const GENERIC_SLUG_SEGMENTS = new Set([
+  "index",
+  "home",
+  "watch",
+  "item",
+  "article",
+  "post",
+  "p",
+  "view",
+  "read",
+  "status",
+]);
+
+function deriveSlugFromTitle(title?: string): string | undefined {
+  if (!title?.trim()) {
+    return undefined;
+  }
+
+  const withoutPrefix = title.replace(/^\s*\d+(?:\.[0-9a-z]+)?\s*[—–-]\s*/i, "").trim();
+  const asciiSlug = withoutPrefix
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .split("-")
+    .filter(Boolean)
+    .slice(0, 6)
+    .join("-");
+  if (asciiSlug) {
+    return asciiSlug;
+  }
+
+  const cjkSlug = withoutPrefix
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+  return cjkSlug || undefined;
+}
+
+export function deriveSlug(url: URL, title?: string): string {
+  const titleSlug = deriveSlugFromTitle(title);
   const segments = url.pathname
     .split("/")
     .map((segment) => segment.trim())
@@ -487,23 +606,14 @@ function deriveSlug(url: URL, title?: string): string {
       .replace(/\.[a-z0-9]+$/i, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "");
-    if (cleaned) {
+    const isGenericOrNumeric = GENERIC_SLUG_SEGMENTS.has(cleaned) || /^\d+$/.test(cleaned);
+    if (cleaned && (!isGenericOrNumeric || !titleSlug)) {
       return cleaned;
     }
   }
 
-  if (title) {
-    const cleanedTitle = title
-      .toLowerCase()
-      .replace(/^\s*\d+(?:\.[0-9a-z]+)?\s*[—–-]\s*/i, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .split("-")
-      .slice(0, 6)
-      .join("-");
-    if (cleanedTitle) {
-      return cleanedTitle;
-    }
+  if (titleSlug) {
+    return titleSlug;
   }
 
   return "article";
@@ -517,46 +627,134 @@ function extractSectionNumberFromTitle(title?: string): string | undefined {
   return match?.[1];
 }
 
-function resolveOutputFilePath(
-  options: ConvertCommandOptions,
+function formatConflictTimestamp(date: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+export function resolveOutputFilePath(
+  options: Pick<ConvertCommandOptions, "output" | "outputDir" | "folderPrefix" | "autoOutput" | "format">,
   url: URL,
-  document: ExtractedDocument,
-): string | undefined {
-  const prefs = loadExtendPreferences();
+  document: Pick<ExtractedDocument, "title">,
+  prefs: ExtendPreferences = loadExtendPreferences(),
+): ResolvedOutputSpec | undefined {
   const folderPrefix = options.folderPrefix ?? prefs.folderPrefix;
   const baseDir = options.outputDir ?? prefs.defaultOutputDir ?? "./clip";
   const ext = options.format === "json" ? "json" : "md";
   const slug = deriveSlug(url, document.title);
   const section = extractSectionNumberFromTitle(document.title);
+  const domain = url.hostname.replace(/^www\./, "");
+  const autoMode = Boolean(options.autoOutput || options.outputDir || options.folderPrefix);
 
-  if (folderPrefix) {
-    const folderName =
-      section && !folderPrefix.endsWith(`${section}-`)
-        ? `${folderPrefix}${section}-${slug}`
-        : `${folderPrefix}${slug}`;
+  const buildPrefixedFolderName = (prefix: string): string =>
+    section && !prefix.endsWith(`${section}-`) ? `${prefix}${section}-${slug}` : `${prefix}${slug}`;
 
+  if (options.output && !options.autoOutput) {
     if (
-      !options.output ||
-      options.outputDir !== undefined ||
-      options.folderPrefix !== undefined ||
-      options.output.includes(`/${url.hostname}/`) ||
-      options.output.includes(`/${url.hostname.replace(/^www\./, "")}/`) ||
-      options.output.includes(`/${folderPrefix}${slug}/`)
+      folderPrefix &&
+      (options.outputDir !== undefined ||
+        options.folderPrefix !== undefined ||
+        options.output.includes(`/${url.hostname}/`) ||
+        options.output.includes(`/${domain}/`) ||
+        options.output.includes(`/${folderPrefix}${slug}/`))
     ) {
-      return join(baseDir, folderName, `${slug}.${ext}`);
+      return {
+        path: join(baseDir, buildPrefixedFolderName(folderPrefix), `${slug}.${ext}`),
+        isAutoDir: true,
+      };
     }
+
+    return {
+      path: options.output,
+      isAutoDir: false,
+    };
   }
 
-  if (options.output) {
-    return options.output;
-  }
+  if (autoMode) {
+    if (folderPrefix) {
+      return {
+        path: join(baseDir, buildPrefixedFolderName(folderPrefix), `${slug}.${ext}`),
+        isAutoDir: true,
+      };
+    }
 
-  if (options.outputDir) {
-    const domain = url.hostname.replace(/^www\./, "");
-    return join(options.outputDir, domain, slug, `${slug}.${ext}`);
+    return {
+      path: join(baseDir, domain, slug, `${slug}.${ext}`),
+      isAutoDir: true,
+    };
   }
 
   return undefined;
+}
+
+export function resolveConflictPath(
+  filePath: string,
+  conflictMode: ConflictMode,
+  isAutoDir: boolean,
+  now: Date = new Date(),
+): string {
+  if (conflictMode === "overwrite" || !existsSync(filePath)) {
+    return filePath;
+  }
+
+  if (conflictMode === "fail") {
+    throw new Error(`Output file already exists: ${filePath}`);
+  }
+
+  const ts = formatConflictTimestamp(now);
+  const fileExt = extname(filePath);
+  const stem = basename(filePath, fileExt);
+  const dir = dirname(filePath);
+
+  if (isAutoDir) {
+    const folderName = basename(dir);
+    const parentDir = dirname(dir);
+    let candidate = join(parentDir, `${folderName}-${ts}`, `${stem}-${ts}${fileExt}`);
+    let suffix = 2;
+    while (existsSync(candidate)) {
+      candidate = join(parentDir, `${folderName}-${ts}-${suffix}`, `${stem}-${ts}-${suffix}${fileExt}`);
+      suffix += 1;
+    }
+    return candidate;
+  }
+
+  let candidate = join(dir, `${stem}-${ts}${fileExt}`);
+  let suffix = 2;
+  while (existsSync(candidate)) {
+    candidate = join(dir, `${stem}-${ts}-${suffix}${fileExt}`);
+    suffix += 1;
+  }
+  return candidate;
+}
+
+export function buildConvertSummary(input: {
+  outputPath: string;
+  adapter: string;
+  flavor: MarkdownFlavor;
+  header: HeaderStyle;
+  document: ExtractedDocument;
+  stats: DocumentStats;
+  media: MediaAsset[];
+  downloads: Awaited<ReturnType<typeof downloadMediaAssets>> | null;
+  quality: QualityReport;
+}): ConvertSummaryOutput {
+  return {
+    status: "ok",
+    outputPath: input.outputPath,
+    adapter: input.adapter,
+    flavor: input.flavor,
+    header: input.header,
+    title: input.document.title,
+    url: input.document.canonicalUrl ?? input.document.url,
+    stats: input.stats,
+    media: {
+      found: input.media.length,
+      downloadedImages: input.downloads?.downloadedImages ?? 0,
+      downloadedVideos: input.downloads?.downloadedVideos ?? 0,
+      failed: input.downloads?.failedCount ?? 0,
+    },
+    quality: input.quality,
+  };
 }
 
 export async function runConvertCommand(options: ConvertCommandOptions): Promise<void> {
@@ -565,18 +763,26 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
   }
   const initialPrefs = loadExtendPreferences();
   if (
-    options.downloadMedia &&
+    options.downloadMedia === true &&
     !options.output &&
     !options.outputDir &&
     !options.folderPrefix &&
-    !initialPrefs.folderPrefix &&
-    !initialPrefs.defaultOutputDir
+    !options.autoOutput &&
+    !initialPrefs.folderPrefix
   ) {
-    throw new Error("--download-media requires --output (or EXTEND.md output settings) so media paths can be rewritten relative to the saved output file");
+    throw new Error(
+      "--download-media requires --output, --output-dir, --auto-output, or --folder-prefix so media paths can be rewritten relative to the saved output file",
+    );
   }
 
   const url = normalizeUrl(options.url);
   const resolvedFlavor = resolveMarkdownFlavor(options, initialPrefs);
+  const resolvedHeader = resolveHeaderStyle(options, initialPrefs);
+  const remoteFallback = options.remoteFallback ?? initialPrefs.remoteFallback ?? false;
+  const adapterDownloadMedia =
+    options.downloadMedia !== false &&
+    (options.downloadMedia === true || initialPrefs.downloadMedia === "always");
+
   let runtime = await openRuntime(options, options.waitMode !== "none", Boolean(options.debugDir));
   const logger = createLogger(Boolean(options.debugDir));
   let didLogin = false;
@@ -595,7 +801,8 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
       flavor: resolvedFlavor,
       timeoutMs: options.timeoutMs,
       interactive: runtime.interactive,
-      downloadMedia: options.downloadMedia,
+      downloadMedia: adapterDownloadMedia,
+      remoteFallback,
     };
 
     if (adapter.restoreCookies) {
@@ -668,7 +875,8 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
         flavor: resolvedFlavor,
         timeoutMs: options.timeoutMs,
         interactive: runtime.interactive,
-        downloadMedia: options.downloadMedia,
+        downloadMedia: adapterDownloadMedia,
+        remoteFallback,
       };
 
       await context.browser.goto(url.toString(), options.timeoutMs).catch(() => {});
@@ -692,6 +900,8 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
 
     let document: ExtractedDocument | null = result.status === "ok" ? result.document : null;
     let media: MediaAsset[] = result.status === "ok" ? (result.media ?? []) : [];
+    let rawHtmlTextLength: number | undefined =
+      result.status === "ok" ? result.rawHtmlTextLength : undefined;
     let login = result.login;
     let mediaAdapter = adapter;
 
@@ -701,6 +911,7 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
       if (fallback.status === "ok") {
         document = fallback.document;
         media = fallback.media ?? [];
+        rawHtmlTextLength = fallback.rawHtmlTextLength;
         mediaAdapter = genericAdapter;
       }
     }
@@ -710,14 +921,26 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
     }
 
     document.requestedUrl ??= url.toString();
-    const resolvedOutputPath = resolveOutputFilePath(options, url, document);
+    const outputSpec = resolveOutputFilePath(options, url, document, initialPrefs);
+    const conflictMode: ConflictMode =
+      options.onConflict ?? (outputSpec?.isAutoDir ? "rename" : "overwrite");
+    const resolvedOutputPath = outputSpec
+      ? resolveConflictPath(outputSpec.path, conflictMode, outputSpec.isAutoDir)
+      : undefined;
 
-    let markdown = renderMarkdown(document, { flavor: resolvedFlavor });
+    let markdown = renderMarkdown(document, {
+      flavor: resolvedFlavor,
+      header: resolvedHeader,
+    });
     let downloadResult:
       | Awaited<ReturnType<typeof downloadMediaAssets>>
       | null = null;
 
-    if (options.downloadMedia && resolvedOutputPath) {
+    const shouldDownloadMedia =
+      Boolean(resolvedOutputPath) &&
+      (options.downloadMedia ?? (initialPrefs.downloadMedia === "always"));
+
+    if (shouldDownloadMedia && resolvedOutputPath) {
       downloadResult = mediaAdapter.downloadMedia
         ? await mediaAdapter.downloadMedia({
             media,
@@ -742,19 +965,37 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
       }
     }
 
+    const { stats, quality } = evaluateDocumentQuality({
+      document,
+      markdown,
+      rawHtmlTextLength,
+    });
+    for (const issue of quality.issues) {
+      if (issue.severity === "error" || issue.severity === "warn") {
+        logger.warn(`Quality [${issue.code}]: ${issue.message}`);
+      }
+    }
+
+    const adapterName = document.adapter ?? adapter.name;
+    const payload: SuccessfulConvertOutput = {
+      adapter: adapterName,
+      status: "ok",
+      outputPath: resolvedOutputPath,
+      flavor: resolvedFlavor,
+      header: resolvedHeader,
+      login,
+      stats,
+      quality,
+      media,
+      downloads: downloadResult,
+      document,
+      markdown,
+    };
+
     if (resolvedOutputPath) {
       await writeOutput(
         resolvedOutputPath,
-        formatOutputContent(options.format, {
-          adapter: document.adapter ?? adapter.name,
-          status: "ok",
-          flavor: resolvedFlavor,
-          login,
-          media,
-          downloads: downloadResult,
-          document,
-          markdown,
-        }),
+        formatOutputContent(options.format, payload),
       );
       logger.info(`Saved ${options.format} to ${resolvedOutputPath}`);
     }
@@ -764,23 +1005,30 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
       logger.info(`Wrote debug artifacts to ${options.debugDir}`);
     }
 
-    if (options.format === "json") {
-      printOutput(
-        formatOutputContent(options.format, {
-          adapter: document.adapter ?? adapter.name,
-          status: "ok",
+    if (!options.quiet) {
+      if (resolvedOutputPath && !options.printContent) {
+        const summary = buildConvertSummary({
+          outputPath: resolvedOutputPath,
+          adapter: adapterName,
           flavor: resolvedFlavor,
-          login,
+          header: resolvedHeader,
+          document,
+          stats,
           media,
           downloads: downloadResult,
-          document,
-          markdown,
-        }),
-      );
-      return;
+          quality,
+        });
+        printOutput(JSON.stringify(summary, null, 2));
+      } else if (options.format === "json") {
+        printOutput(formatOutputContent(options.format, payload));
+      } else {
+        printOutput(markdown);
+      }
     }
 
-    printOutput(markdown);
+    if (options.strict && quality.status === "fail") {
+      throw new QualityGateError(quality);
+    }
   } finally {
     if (adapter?.exportCookies && context) {
       await adapter.exportCookies(context, runtime.chrome.profileDir).catch(() => {});

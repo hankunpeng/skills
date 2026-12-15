@@ -23,12 +23,15 @@ export interface MediaDownloadRequest {
   outputPath: string;
   mediaDir?: string;
   log: Logger;
+  concurrency?: number;
+  timeoutMs?: number;
 }
 
 export interface MediaDownloadResult {
   replacements: MediaReplacement[];
   downloadedImages: number;
   downloadedVideos: number;
+  failedCount?: number;
   imageDir: string | null;
   videoDir: string | null;
 }
