@@ -89,7 +89,7 @@ npx skills add hankunpeng/skills --skill yw
   ```
 
 ### 12. Web Clipper (`clip`)
-* **Description**: Fetch any URL and convert it to clean, ad-free Markdown or structured JSON using Chrome CDP with multi-layer ad blocking enabled by default (network-level ad domain blocking, DOM/Shadow-DOM widget purification, and semantic heading normalization) and site-specific adapters (X/Twitter, YouTube transcripts, Hacker News threads, and generic web pages via Defuddle). Supports `-g` (GFM alerts + standard links) and `-o` (OFM single-line callouts + `![[...]]` local embeds), automatically enabling OFM inside `.obsidian/` vaults and defaulting to GFM elsewhere.
+* **Description**: Fetch any URL and convert it to clean, ad-free Markdown or structured JSON using Chrome CDP with multi-layer ad blocking enabled by default (network-level ad domain blocking, DOM/Shadow-DOM widget purification, and semantic heading normalization) and site-specific adapters (X/Twitter with a default-on `api.fxtwitter.com` fast path and automatic Chrome CDP fallback, YouTube transcripts, Hacker News threads, and generic web pages via Defuddle). Supports `-g` (GFM alerts + standard links) and `-o` (OFM single-line callouts + `![[...]]` local embeds), automatically enabling OFM inside `.obsidian/` vaults and defaulting to GFM elsewhere.
 * **Installation**:
   ```bash
   npx skills add hankunpeng/skills --skill clip

@@ -119,6 +119,7 @@ default_flavor: [auto/gfm/ofm]
 default_output_dir: [path or empty]
 folder_prefix: [optional folder prefix or empty]
 remote_fallback: [0/1]
+x_fast_path: [1/0]
 default_header: [frontmatter/card/both/none]
 ```
 

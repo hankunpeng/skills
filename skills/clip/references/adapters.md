@@ -23,8 +23,10 @@ Adapter is auto-selected based on URL. Override with `--adapter <name>`.
 ### X/Twitter
 
 - Extracts single tweets, threads, and X Articles
-- Auto-detects login state; if logged out and content requires auth, JSON output shows `"status": "needs_interaction"`
-- Use `--wait-for interaction` for login-protected content
+- **Fast path (default on)**: tries `api.fxtwitter.com/2/thread/{id}` before launching Chrome for public `/status/{id}` posts, threads, and X Articles (records `source: "fxtwitter"` in metadata and summary JSON). Skipped when `--no-x-fast-path` (`--no-fast-path`), `x_fast_path: 0`, `--wait-for interaction|force`, `--cdp-url`, or `--no-headless` is specified.
+- **Strict degradation**: automatically falls back to Chrome CDP if the API fails, times out, returns an incomplete X Article (missing structured `content.blocks`), returns an unresolved `/i/article/` stub, appears to have truncated self-thread ancestors, or returns an empty/restricted post.
+- **Logged-out fallback**: when Chrome CDP runs and X reports `logged_out` (with `x_fast_path` enabled and not already attempted), tries `api.fxtwitter.com` once before returning `"status": "needs_interaction"`.
+- Use `--wait-for interaction` for login-protected or restricted content
 
 ### Hacker News
 
@@ -73,6 +75,7 @@ When `--download-media` is enabled:
   - `status` — `"ok"`
   - `outputPath` — final resolved file path on disk (after conflict handling)
   - `adapter` — which adapter handled the URL
+  - `source` — optional extraction source (e.g. `"fxtwitter"` when served by the X fast path or logged-out fallback)
   - `flavor` — resolved Markdown flavor (`"gfm"` or `"ofm"`)
   - `header` — resolved header style (`"frontmatter"`, `"card"`, `"both"`, or `"none"`)
   - `title` / `url` — extracted title and canonical URL

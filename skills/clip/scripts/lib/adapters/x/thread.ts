@@ -282,12 +282,11 @@ function buildThreadMarkdown(tweets: XTweet[]): string {
     .join("\n\n");
 }
 
-export function extractThreadDocumentFromPayloads(
-  payloads: unknown[],
-  statusId: string,
+export function buildThreadDocument(
+  tweets: XTweet[],
   pageUrl: string,
+  options?: { source?: string },
 ): ExtractedDocument | null {
-  const tweets = extractThreadTweetsFromPayloads(payloads, statusId, pageUrl);
   if (tweets.length <= 1) {
     return null;
   }
@@ -310,7 +309,17 @@ export function extractThreadDocumentFromPayloads(
       tweetCount: tweets.length,
       lastTweetId: tweets[tweets.length - 1]?.id,
       ...getTweetAuthorMetadata(rootTweet),
+      ...(options?.source ? { source: options.source } : {}),
     },
     content: [{ type: "markdown", markdown: buildThreadMarkdown(tweets) }],
   };
+}
+
+export function extractThreadDocumentFromPayloads(
+  payloads: unknown[],
+  statusId: string,
+  pageUrl: string,
+): ExtractedDocument | null {
+  const tweets = extractThreadTweetsFromPayloads(payloads, statusId, pageUrl);
+  return buildThreadDocument(tweets, pageUrl);
 }

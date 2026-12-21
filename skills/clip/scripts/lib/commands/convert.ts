@@ -27,6 +27,7 @@ import type {
   Adapter,
   AdapterContext,
   AdapterLoginInfo,
+  AdapterProcessResult,
   LoginState,
   MediaAsset,
   WaitForInteractionRequest,
@@ -56,6 +57,7 @@ export interface ConvertCommandOptions {
   downloadMedia?: boolean;
   mediaDir?: string;
   remoteFallback?: boolean;
+  xFastPath?: boolean;
   strict?: boolean;
   quiet?: boolean;
   printContent?: boolean;
@@ -99,6 +101,7 @@ export interface ConvertSummaryOutput {
   status: "ok";
   outputPath: string;
   adapter: string;
+  source?: string;
   flavor: MarkdownFlavor;
   header: HeaderStyle;
   title?: string;
@@ -175,20 +178,27 @@ async function writeDebugArtifacts(
   debugDir: string,
   document: ExtractedDocument,
   markdown: string,
-  browser: BrowserSession,
-  network: NetworkJournal,
+  browser?: BrowserSession,
+  network?: NetworkJournal,
 ): Promise<void> {
   await mkdir(debugDir, { recursive: true });
 
-  const html = await browser.getHTML().catch(() => "");
-  const networkDump = await network.toJSON({ includeBodies: true });
-
-  await Promise.all([
+  const tasks: Promise<void>[] = [
     writeFile(join(debugDir, "document.json"), JSON.stringify(document, null, 2), "utf8"),
     writeFile(join(debugDir, "markdown.md"), markdown, "utf8"),
-    writeFile(join(debugDir, "page.html"), html, "utf8"),
-    writeFile(join(debugDir, "network.json"), JSON.stringify(networkDump, null, 2), "utf8"),
-  ]);
+  ];
+
+  if (browser) {
+    const html = await browser.getHTML().catch(() => "");
+    tasks.push(writeFile(join(debugDir, "page.html"), html, "utf8"));
+  }
+
+  if (network) {
+    const networkDump = await network.toJSON({ includeBodies: true });
+    tasks.push(writeFile(join(debugDir, "network.json"), JSON.stringify(networkDump, null, 2), "utf8"));
+  }
+
+  await Promise.all(tasks);
 }
 
 async function openRuntime(
@@ -415,6 +425,7 @@ export interface ExtendPreferences {
   defaultOutputDir?: string;
   folderPrefix?: string;
   remoteFallback?: boolean;
+  xFastPath?: boolean;
   defaultHeader?: HeaderStyle;
 }
 
@@ -478,6 +489,12 @@ export function loadExtendPreferences(cwd: string = process.cwd()): ExtendPrefer
           } else if (normalized === "0" || normalized === "false" || normalized === "no") {
             prefs.remoteFallback = false;
           }
+        } else if (key === "x_fast_path") {
+          if (normalized === "1" || normalized === "true" || normalized === "yes") {
+            prefs.xFastPath = true;
+          } else if (normalized === "0" || normalized === "false" || normalized === "no") {
+            prefs.xFastPath = false;
+          }
         } else if (key === "default_header") {
           if (
             normalized === "frontmatter" ||
@@ -503,6 +520,14 @@ export function resolveHeaderStyle(
   prefs: ExtendPreferences = loadExtendPreferences(),
 ): HeaderStyle {
   return options.header ?? prefs.defaultHeader ?? "frontmatter";
+}
+
+export function shouldUseFastPath(
+  options: Pick<ConvertCommandOptions, "xFastPath" | "waitMode" | "cdpUrl" | "headless">,
+  prefs: ExtendPreferences = {},
+): boolean {
+  const enabled = options.xFastPath ?? prefs.xFastPath ?? true;
+  return enabled && options.waitMode === "none" && !options.cdpUrl && options.headless !== false;
 }
 
 function hasObsidianAncestor(startDir: string): boolean {
@@ -738,10 +763,16 @@ export function buildConvertSummary(input: {
   downloads: Awaited<ReturnType<typeof downloadMediaAssets>> | null;
   quality: QualityReport;
 }): ConvertSummaryOutput {
+  const source =
+    typeof input.document.metadata?.source === "string" && input.document.metadata.source.length > 0
+      ? input.document.metadata.source
+      : undefined;
+
   return {
     status: "ok",
     outputPath: input.outputPath,
     adapter: input.adapter,
+    ...(source ? { source } : {}),
     flavor: input.flavor,
     header: input.header,
     title: input.document.title,
@@ -779,92 +810,40 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
   const resolvedFlavor = resolveMarkdownFlavor(options, initialPrefs);
   const resolvedHeader = resolveHeaderStyle(options, initialPrefs);
   const remoteFallback = options.remoteFallback ?? initialPrefs.remoteFallback ?? false;
+  const xFastPathEnabled = options.xFastPath ?? initialPrefs.xFastPath ?? true;
   const adapterDownloadMedia =
     options.downloadMedia !== false &&
     (options.downloadMedia === true || initialPrefs.downloadMedia === "always");
 
-  let runtime = await openRuntime(options, options.waitMode !== "none", Boolean(options.debugDir));
   const logger = createLogger(Boolean(options.debugDir));
+  let runtime: RuntimeResources | null = null;
   let didLogin = false;
   let adapter: Adapter | null = null;
   let context: AdapterContext | null = null;
+  let fastPathAttempted = false;
 
   try {
     adapter = resolveAdapter({ url }, options.adapter);
-    context = {
-      input: { url },
-      browser: runtime.browser,
-      network: runtime.network,
-      cdp: runtime.cdp,
-      log: logger,
-      outputFormat: options.format,
-      flavor: resolvedFlavor,
-      timeoutMs: options.timeoutMs,
-      interactive: runtime.interactive,
-      downloadMedia: adapterDownloadMedia,
-      remoteFallback,
-    };
+    let result: AdapterProcessResult | null = null;
 
-    if (adapter.restoreCookies) {
-      const restored = await adapter.restoreCookies(context, runtime.chrome.profileDir).catch(() => false);
-      if (restored) logger.info(`Restored ${adapter.name} session cookies from sidecar.`);
-    }
-
-    if (options.waitMode === "interaction" && adapter.checkLogin) {
-      await context.browser.goto(url.toString(), options.timeoutMs).catch(() => {});
-      const preLogin = await adapter.checkLogin(context);
-      if (preLogin.state !== "logged_in") {
-        didLogin = true;
-        await waitForInteraction(adapter, context, {
-          type: "wait_for_interaction",
-          kind: "login",
-          provider: preLogin.provider ?? adapter.name,
-          prompt: `Please sign in to ${adapter.name === "x" ? "X" : adapter.name} in the opened Chrome window. Extraction will continue automatically once login is detected.`,
-          reason: preLogin.reason ?? `Not logged in to ${adapter.name}`,
-          requiresVisibleBrowser: true,
-        }, options);
+    if (adapter.tryFastPath && shouldUseFastPath(options, initialPrefs)) {
+      fastPathAttempted = true;
+      const fastResult = await adapter.tryFastPath({
+        input: { url },
+        log: logger,
+        outputFormat: options.format,
+        flavor: resolvedFlavor,
+        timeoutMs: options.timeoutMs,
+        downloadMedia: adapterDownloadMedia,
+        xFastPath: xFastPathEnabled,
+      });
+      if (fastResult?.status === "ok") {
+        result = fastResult;
       }
     }
 
-    if (options.waitMode === "force") {
-      await context.browser.goto(url.toString(), options.timeoutMs).catch(() => {});
-      await waitForForceResume(adapter, context, options);
-    }
-
-    let result = await adapter.process(context);
-
-    if (result.status === "no_document") {
-      const interaction = await detectInteractionGate(context.browser);
-      if (interaction) {
-        result = {
-          status: "needs_interaction",
-          interaction,
-          login: result.login,
-        };
-      }
-    }
-
-    while (result.status === "needs_interaction") {
-      if (options.waitMode === "none") {
-        if (options.format === "json") {
-          printOutput(
-            formatOutputContent(options.format, {
-            adapter: adapter.name,
-            status: result.status,
-            login: result.login,
-            interaction: result.interaction,
-            }),
-          );
-          return;
-        }
-
-        throw new Error(`${adapter.name} requires manual interaction. Re-run with --wait-for interaction to continue after completing it.`);
-      }
-
-      if (result.interaction.requiresVisibleBrowser !== false) {
-        runtime = await reopenInteractiveRuntime(runtime, options, Boolean(options.debugDir));
-      }
-
+    if (!result) {
+      runtime = await openRuntime(options, options.waitMode !== "none", Boolean(options.debugDir));
       context = {
         input: { url },
         browser: runtime.browser,
@@ -877,13 +856,35 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
         interactive: runtime.interactive,
         downloadMedia: adapterDownloadMedia,
         remoteFallback,
+        xFastPath: xFastPathEnabled && !fastPathAttempted,
       };
 
-      await context.browser.goto(url.toString(), options.timeoutMs).catch(() => {});
-      if (result.interaction.kind === "login") {
-        didLogin = true;
+      if (adapter.restoreCookies) {
+        const restored = await adapter.restoreCookies(context, runtime.chrome.profileDir).catch(() => false);
+        if (restored) logger.info(`Restored ${adapter.name} session cookies from sidecar.`);
       }
-      await waitForInteraction(adapter, context, result.interaction, options);
+
+      if (options.waitMode === "interaction" && adapter.checkLogin) {
+        await context.browser.goto(url.toString(), options.timeoutMs).catch(() => {});
+        const preLogin = await adapter.checkLogin(context);
+        if (preLogin.state !== "logged_in") {
+          didLogin = true;
+          await waitForInteraction(adapter, context, {
+            type: "wait_for_interaction",
+            kind: "login",
+            provider: preLogin.provider ?? adapter.name,
+            prompt: `Please sign in to ${adapter.name === "x" ? "X" : adapter.name} in the opened Chrome window. Extraction will continue automatically once login is detected.`,
+            reason: preLogin.reason ?? `Not logged in to ${adapter.name}`,
+            requiresVisibleBrowser: true,
+          }, options);
+        }
+      }
+
+      if (options.waitMode === "force") {
+        await context.browser.goto(url.toString(), options.timeoutMs).catch(() => {});
+        await waitForForceResume(adapter, context, options);
+      }
+
       result = await adapter.process(context);
 
       if (result.status === "no_document") {
@@ -896,6 +897,61 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
           };
         }
       }
+
+      while (result.status === "needs_interaction") {
+        if (options.waitMode === "none") {
+          if (options.format === "json") {
+            printOutput(
+              formatOutputContent(options.format, {
+              adapter: adapter.name,
+              status: result.status,
+              login: result.login,
+              interaction: result.interaction,
+              }),
+            );
+            return;
+          }
+
+          throw new Error(`${adapter.name} requires manual interaction. Re-run with --wait-for interaction to continue after completing it.`);
+        }
+
+        if (result.interaction.requiresVisibleBrowser !== false) {
+          runtime = await reopenInteractiveRuntime(runtime, options, Boolean(options.debugDir));
+        }
+
+        context = {
+          input: { url },
+          browser: runtime.browser,
+          network: runtime.network,
+          cdp: runtime.cdp,
+          log: logger,
+          outputFormat: options.format,
+          flavor: resolvedFlavor,
+          timeoutMs: options.timeoutMs,
+          interactive: runtime.interactive,
+          downloadMedia: adapterDownloadMedia,
+          remoteFallback,
+          xFastPath: xFastPathEnabled && !fastPathAttempted,
+        };
+
+        await context.browser.goto(url.toString(), options.timeoutMs).catch(() => {});
+        if (result.interaction.kind === "login") {
+          didLogin = true;
+        }
+        await waitForInteraction(adapter, context, result.interaction, options);
+        result = await adapter.process(context);
+
+        if (result.status === "no_document") {
+          const interaction = await detectInteractionGate(context.browser);
+          if (interaction) {
+            result = {
+              status: "needs_interaction",
+              interaction,
+              login: result.login,
+            };
+          }
+        }
+      }
     }
 
     let document: ExtractedDocument | null = result.status === "ok" ? result.document : null;
@@ -905,7 +961,7 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
     let login = result.login;
     let mediaAdapter = adapter;
 
-    if (!document && adapter.name !== genericAdapter.name && result.status === "no_document") {
+    if (!document && context && adapter.name !== genericAdapter.name && result.status === "no_document") {
       logger.info(`Adapter ${adapter.name} returned no structured document; falling back to generic extraction`);
       const fallback = await genericAdapter.process(context);
       if (fallback.status === "ok") {
@@ -1001,7 +1057,7 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
     }
 
     if (options.debugDir) {
-      await writeDebugArtifacts(options.debugDir, document, markdown, runtime.browser, runtime.network);
+      await writeDebugArtifacts(options.debugDir, document, markdown, runtime?.browser, runtime?.network);
       logger.info(`Wrote debug artifacts to ${options.debugDir}`);
     }
 
@@ -1030,7 +1086,7 @@ export async function runConvertCommand(options: ConvertCommandOptions): Promise
       throw new QualityGateError(quality);
     }
   } finally {
-    if (adapter?.exportCookies && context) {
+    if (adapter?.exportCookies && context && runtime) {
       await adapter.exportCookies(context, runtime.chrome.profileDir).catch(() => {});
     }
     await closeRuntime(runtime);

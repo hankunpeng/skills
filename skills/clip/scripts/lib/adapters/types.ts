@@ -50,6 +50,16 @@ export type AdapterProcessResult =
       login?: AdapterLoginInfo;
     };
 
+export interface FastPathContext {
+  input: AdapterInput;
+  log: Logger;
+  outputFormat: "markdown" | "json";
+  flavor: MarkdownFlavor;
+  timeoutMs: number;
+  downloadMedia: boolean;
+  xFastPath: boolean;
+}
+
 export interface AdapterContext {
   input: AdapterInput;
   browser: BrowserSession;
@@ -62,11 +72,13 @@ export interface AdapterContext {
   interactive: boolean;
   downloadMedia: boolean;
   remoteFallback?: boolean;
+  xFastPath?: boolean;
 }
 
 export interface Adapter {
   name: string;
   match(input: AdapterInput): boolean;
+  tryFastPath?(context: FastPathContext): Promise<AdapterProcessResult | null>;
   checkLogin?(context: AdapterContext): Promise<AdapterLoginInfo>;
   exportCookies?(context: AdapterContext, profileDir?: string): Promise<boolean>;
   restoreCookies?(context: AdapterContext, profileDir?: string): Promise<boolean>;

@@ -13,7 +13,7 @@ import {
   toHighResXImageUrl,
   toXTweet,
 } from "./shared";
-import type { JsonObject } from "./types";
+import type { JsonObject, XTweet, XUser } from "./types";
 
 interface ArticleMedia {
   kind: "image" | "video";
@@ -404,36 +404,46 @@ function extractSummary(markdown: string): string | undefined {
   return preferred?.slice(0, 220);
 }
 
-export function extractArticleDocumentFromPayload(
-  payload: unknown,
-  statusId: string,
-  pageUrl: string,
-  payloads: unknown[] = [payload],
-): ExtractedDocument | null {
-  const tweet = findTweetNode(payload, statusId);
-  if (!tweet) {
-    return null;
-  }
+export interface BuildArticleDocumentParams {
+  articleResult: JsonObject;
+  xTweet: XTweet;
+  user?: XUser;
+  pageUrl: string;
+  payloads?: unknown[];
+  source?: string;
+  requireStructuredBody?: boolean;
+}
 
-  const articleResult = getArticleResult(tweet);
-  if (!articleResult) {
-    return null;
-  }
-
+export function buildArticleDocument({
+  articleResult,
+  xTweet,
+  user = {},
+  pageUrl,
+  payloads = [],
+  source,
+  requireStructuredBody = false,
+}: BuildArticleDocumentParams): ExtractedDocument | null {
   const title = typeof articleResult.title === "string" ? articleResult.title.trim() : undefined;
-  const contentState = isRecord(articleResult.content_state) ? articleResult.content_state : {};
+  const contentState = isRecord(articleResult.content_state)
+    ? articleResult.content_state
+    : isRecord(articleResult.content)
+      ? articleResult.content
+      : {};
   const blocks = Array.isArray(contentState.blocks) ? contentState.blocks : [];
   const entityMap = normalizeEntityMap(contentState.entityMap);
   const mediaMap = buildMediaMap(articleResult);
   const richMarkdown = renderArticleBlocks(blocks, entityMap, mediaMap, payloads, pageUrl);
+
+  if (requireStructuredBody && (blocks.length === 0 || !richMarkdown)) {
+    return null;
+  }
+
   const plainText = typeof articleResult.plain_text === "string" ? articleResult.plain_text.trim() : "";
-  const markdown = richMarkdown || plainText || getTweetText(tweet);
+  const markdown = richMarkdown || plainText || xTweet.text;
   if (!markdown) {
     return null;
   }
 
-  const xTweet = toXTweet(tweet, pageUrl);
-  const user = getUser(tweet);
   const coverMedia = isRecord(articleResult.cover_media) ? articleResult.cover_media : null;
   const coverMediaInfo = coverMedia && isRecord(coverMedia.media_info) ? coverMedia.media_info : null;
   const coverImage = coverMediaInfo ? resolveArticleMediaUrl(coverMediaInfo) || undefined : undefined;
@@ -455,7 +465,35 @@ export function extractArticleDocumentFromPayload(
       authorUsername: xTweet.author ?? user.screenName,
       authorUrl: (xTweet.author ?? user.screenName) ? `https://x.com/${xTweet.author ?? user.screenName}` : undefined,
       ...getTweetAuthorMetadata(xTweet),
+      ...(source ? { source } : {}),
     },
     content: [{ type: "markdown", markdown }],
   };
+}
+
+export function extractArticleDocumentFromPayload(
+  payload: unknown,
+  statusId: string,
+  pageUrl: string,
+  payloads: unknown[] = [payload],
+): ExtractedDocument | null {
+  const tweet = findTweetNode(payload, statusId);
+  if (!tweet) {
+    return null;
+  }
+
+  const articleResult = getArticleResult(tweet);
+  if (!articleResult) {
+    return null;
+  }
+
+  const xTweet = toXTweet(tweet, pageUrl);
+  const user = getUser(tweet);
+  return buildArticleDocument({
+    articleResult,
+    xTweet,
+    user,
+    pageUrl,
+    payloads,
+  });
 }

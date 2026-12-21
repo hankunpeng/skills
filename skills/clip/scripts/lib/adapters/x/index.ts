@@ -1,9 +1,10 @@
-import type { Adapter, AdapterLoginInfo } from "../types";
+import type { Adapter, AdapterLoginInfo, AdapterProcessResult, FastPathContext } from "../types";
 import { exportCookies, restoreCookies, type CookieSidecarConfig } from "../../browser/cookie-sidecar";
 import { detectInteractionGate } from "../../browser/interaction-gates";
 import type { ExtractedDocument } from "../../extract/document";
 import { collectMediaFromDocument } from "../../media/markdown-media";
 import { extractArticleDocumentFromPayload } from "./article";
+import { fetchXDocumentViaFxTwitter } from "./fxtwitter";
 import { buildNeedsLoginResult, detectXLogin } from "./login";
 import { extractStatusId, isXHost } from "./match";
 import { collectXJsonPayloads, waitForInitialXPayload } from "./payloads";
@@ -52,10 +53,55 @@ async function ensureXLoginState(context: Parameters<Adapter["process"]>[0]): Pr
   return detectXLogin(context);
 }
 
+async function tryLoggedOutFallback(
+  context: Parameters<Adapter["process"]>[0],
+  login: AdapterLoginInfo,
+): Promise<AdapterProcessResult | null> {
+  if (!context.xFastPath || context.interactive) {
+    return null;
+  }
+
+  const res = await fetchXDocumentViaFxTwitter({
+    url: context.input.url,
+    timeoutMs: context.timeoutMs,
+    log: context.log,
+  });
+  if (!res.ok) {
+    context.log.debug(`fxtwitter logged-out fallback failed (${res.reason}).`);
+    return null;
+  }
+
+  context.log.info("X session is logged out; fell back to fxtwitter API.");
+  return {
+    status: "ok",
+    document: res.document,
+    media: collectMediaFromDocument(res.document),
+    login,
+  };
+}
+
 export const xAdapter: Adapter = {
   name: "x",
   match(input) {
     return isXHost(input.url.hostname);
+  },
+  async tryFastPath(context: FastPathContext) {
+    const res = await fetchXDocumentViaFxTwitter({
+      url: context.input.url,
+      timeoutMs: context.timeoutMs,
+      log: context.log,
+    });
+    if (res.ok) {
+      context.log.info("Extracted X content via fxtwitter fast path (no Chrome launched).");
+      return {
+        status: "ok",
+        document: res.document,
+        media: collectMediaFromDocument(res.document),
+      };
+    }
+
+    context.log.debug(`fxtwitter fast path skipped/failed (${res.reason}); falling back to Chrome CDP.`);
+    return null;
   },
   async checkLogin(context) {
     return detectXLogin(context);
@@ -87,6 +133,10 @@ export const xAdapter: Adapter = {
 
     let login = await ensureXLoginState(context);
     if (login.state === "logged_out") {
+      const fallback = await tryLoggedOutFallback(context, login);
+      if (fallback) {
+        return fallback;
+      }
       return buildNeedsLoginResult(login);
     }
 
@@ -105,6 +155,10 @@ export const xAdapter: Adapter = {
 
     login = await ensureXLoginState(context).catch(() => login);
     if (login.state === "logged_out") {
+      const fallback = await tryLoggedOutFallback(context, login);
+      if (fallback) {
+        return fallback;
+      }
       return buildNeedsLoginResult(login);
     }
 

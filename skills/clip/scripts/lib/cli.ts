@@ -38,6 +38,8 @@ Options:
   --media-dir <dir>     Base directory for downloaded media. Defaults to the output directory
   --remote-fallback     Allow falling back to defuddle.md on public, non-sensitive URLs when local extraction is weak
   --no-remote-fallback  Disable defuddle.md remote fallback (default)
+  --x-fast-path         Use api.fxtwitter.com fast path for X/Twitter URLs before launching Chrome (default)
+  --no-x-fast-path      Disable api.fxtwitter.com fast path and always use Chrome CDP for X/Twitter (alias: --no-fast-path)
   --strict              Exit with code 2 when programmatic quality gate reports status "fail"
   -q, --quiet           Suppress stdout output
   --print-content       Print full Markdown/JSON to stdout even when saving to a file
@@ -214,6 +216,14 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     if (value === "--no-remote-fallback") {
       options.remoteFallback = false;
+      continue;
+    }
+    if (value === "--x-fast-path") {
+      options.xFastPath = true;
+      continue;
+    }
+    if (value === "--no-x-fast-path" || value === "--no-fast-path") {
+      options.xFastPath = false;
       continue;
     }
     if (value === "--strict") {

@@ -1,17 +1,12 @@
 import type { ExtractedDocument, ContentBlock } from "../../extract/document";
 import { findTweetNode, formatMediaList, formatTweetAuthor, getTweetAuthorMetadata, normalizeTitle, toXTweet } from "./shared";
+import type { XTweet } from "./types";
 
-export function extractSingleTweetDocumentFromPayload(
-  payload: unknown,
-  statusId: string,
+export function buildSingleTweetDocument(
+  xTweet: XTweet,
   pageUrl: string,
-): ExtractedDocument | null {
-  const tweet = findTweetNode(payload, statusId);
-  if (!tweet) {
-    return null;
-  }
-
-  const xTweet = toXTweet(tweet, pageUrl);
+  options?: { conversationId?: string; source?: string },
+): ExtractedDocument {
   const content: ContentBlock[] = [];
 
   if (xTweet.text) {
@@ -72,16 +67,33 @@ export function extractSingleTweetDocumentFromPayload(
       kind: "x/post",
       tweetId: xTweet.id,
       ...getTweetAuthorMetadata(xTweet),
-      conversationId:
-        typeof tweet.legacy === "object" &&
-        tweet.legacy !== null &&
-        typeof (tweet.legacy as Record<string, unknown>).conversation_id_str === "string"
-          ? (tweet.legacy as Record<string, unknown>).conversation_id_str
-          : undefined,
+      conversationId: options?.conversationId,
       favoriteCount: xTweet.likes,
       replyCount: xTweet.replies,
       retweetCount: xTweet.retweets,
+      ...(options?.source ? { source: options.source } : {}),
     },
     content,
   };
+}
+
+export function extractSingleTweetDocumentFromPayload(
+  payload: unknown,
+  statusId: string,
+  pageUrl: string,
+): ExtractedDocument | null {
+  const tweet = findTweetNode(payload, statusId);
+  if (!tweet) {
+    return null;
+  }
+
+  const xTweet = toXTweet(tweet, pageUrl);
+  const conversationId =
+    typeof tweet.legacy === "object" &&
+    tweet.legacy !== null &&
+    typeof (tweet.legacy as Record<string, unknown>).conversation_id_str === "string"
+      ? (tweet.legacy as Record<string, unknown>).conversation_id_str
+      : undefined;
+
+  return buildSingleTweetDocument(xTweet, pageUrl, { conversationId });
 }

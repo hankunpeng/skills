@@ -8,6 +8,7 @@ import {
   loadExtendPreferences,
   resolveConflictPath,
   resolveOutputFilePath,
+  shouldUseFastPath,
 } from "../lib/commands/convert";
 
 const tempDirs: string[] = [];
@@ -28,7 +29,7 @@ afterEach(() => {
 });
 
 describe("loadExtendPreferences", () => {
-  test("parses all 6 supported EXTEND.md keys", () => {
+  test("parses all 7 supported EXTEND.md keys", () => {
     const dir = createTempDir();
     const cfgDir = join(dir, ".config/skills/clip");
     mkdirSync(cfgDir, { recursive: true });
@@ -40,6 +41,7 @@ describe("loadExtendPreferences", () => {
         "default_output_dir: ./notes",
         "folder_prefix: course-ch1-",
         "remote_fallback: 1",
+        "x_fast_path: 0",
         "default_header: card",
       ].join("\n"),
       "utf8",
@@ -51,7 +53,11 @@ describe("loadExtendPreferences", () => {
     expect(prefs.defaultOutputDir).toBe("./notes");
     expect(prefs.folderPrefix).toBe("course-ch1-");
     expect(prefs.remoteFallback).toBe(true);
+    expect(prefs.xFastPath).toBe(false);
     expect(prefs.defaultHeader).toBe("card");
+
+    writeFileSync(join(cfgDir, "EXTEND.md"), "x_fast_path: 1\n", "utf8");
+    expect(loadExtendPreferences(dir).xFastPath).toBe(true);
   });
 });
 
@@ -123,6 +129,7 @@ describe("parseArgs", () => {
     expect(defaults.headless).toBe(true);
     expect(defaults.downloadMedia).toBeUndefined();
     expect(defaults.remoteFallback).toBeUndefined();
+    expect(defaults.xFastPath).toBeUndefined();
 
     const parsed = parseArgs([
       "bun",
@@ -136,6 +143,7 @@ describe("parseArgs", () => {
       "--no-download-media",
       "--no-headless",
       "--remote-fallback",
+      "--no-x-fast-path",
       "--strict",
       "--quiet",
       "--print-content",
@@ -146,9 +154,24 @@ describe("parseArgs", () => {
     expect(parsed.downloadMedia).toBe(false);
     expect(parsed.headless).toBe(false);
     expect(parsed.remoteFallback).toBe(true);
+    expect(parsed.xFastPath).toBe(false);
     expect(parsed.strict).toBe(true);
     expect(parsed.quiet).toBe(true);
     expect(parsed.printContent).toBe(true);
+
+    expect(parseArgs(["bun", "cli.ts", "https://x.com/a/status/1", "--x-fast-path"]).xFastPath).toBe(true);
+    expect(parseArgs(["bun", "cli.ts", "https://x.com/a/status/1", "--no-fast-path"]).xFastPath).toBe(false);
+  });
+
+  test("shouldUseFastPath honors defaults, prefs, CLI overrides, and browser-forcing flags", () => {
+    expect(shouldUseFastPath({ waitMode: "none", headless: true })).toBe(true);
+    expect(shouldUseFastPath({ waitMode: "none", headless: true }, { xFastPath: false })).toBe(false);
+    expect(shouldUseFastPath({ waitMode: "none", headless: true, xFastPath: true }, { xFastPath: false })).toBe(true);
+    expect(shouldUseFastPath({ waitMode: "none", headless: true, xFastPath: false }, { xFastPath: true })).toBe(false);
+    expect(shouldUseFastPath({ waitMode: "interaction", headless: true })).toBe(false);
+    expect(shouldUseFastPath({ waitMode: "force", headless: true })).toBe(false);
+    expect(shouldUseFastPath({ waitMode: "none", headless: true, cdpUrl: "http://127.0.0.1:9222" })).toBe(false);
+    expect(shouldUseFastPath({ waitMode: "none", headless: false })).toBe(false);
   });
 
   test("parses --localize-media without requiring a URL and rejects missing option values", () => {

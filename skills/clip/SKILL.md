@@ -108,11 +108,12 @@ Full template: [references/config/first-time-setup.md](references/config/first-t
 | `default_output_dir` | empty | path or empty | Default output directory used by `--auto-output` (empty = `./clip/`) |
 | `folder_prefix` | empty | string or empty | Custom folder name prefix (e.g., `learncpp-chapter-0-getting-started-`). Omits `{domain}/` and names the folder `{folder_prefix}{section}-{slug}` when title starts with `X.Y — ...` |
 | `remote_fallback` | `0` | `0` / `1` | Allow falling back to `defuddle.md` for public, non-sensitive URLs when local extraction is weak |
+| `x_fast_path` | `1` | `1` / `0` | Try `api.fxtwitter.com` fast path for public X/Twitter posts, threads, and X Articles before launching Chrome (auto-falls back to Chrome CDP when unavailable or incomplete) |
 | `default_header` | `frontmatter` | `frontmatter` / `card` / `both` / `none` | Default document header style (`frontmatter` = YAML, `card` = readable blockquote metadata card) |
 
 **EXTEND.md → CLI mapping**:
 
-The CLI natively reads all 6 keys from `EXTEND.md`. Explicit CLI flags always override `EXTEND.md`:
+The CLI natively reads all 7 keys from `EXTEND.md`. Explicit CLI flags always override `EXTEND.md`:
 
 | EXTEND.md key | CLI override | Notes |
 |---------------|--------------|-------|
@@ -121,6 +122,7 @@ The CLI natively reads all 6 keys from `EXTEND.md`. Explicit CLI flags always ov
 | `default_output_dir: ./posts/` | `--auto-output` / `--output-dir` / `--output` | Pass `--auto-output` to let CLI resolve the path and handle conflicts |
 | `folder_prefix: ...` | `--folder-prefix` | Handled natively by CLI after page title is known (no manual `mv` needed) |
 | `remote_fallback: 1 \| 0` | `--remote-fallback` / `--no-remote-fallback` | Default `0`; private/localhost/sensitive URLs are always blocked |
+| `x_fast_path: 1 \| 0` | `--x-fast-path` / `--no-x-fast-path` | Default `1`; bypassed when `--wait-for interaction|force`, `--cdp-url`, or `--no-headless` is passed |
 | `default_header: ...` | `--header <frontmatter\|card\|both\|none>` | Default `frontmatter` |
 
 **Value priority**: CLI arguments → EXTEND.md → vault auto-detection → skill defaults.
@@ -183,6 +185,8 @@ ${READER} <url> --adapter youtube --auto-output
 | `--media-dir <dir>` | Base directory for downloaded media (default: same as output file directory) |
 | `--remote-fallback` | Opt in to `defuddle.md` fallback on public, non-sensitive URLs when local extraction is weak |
 | `--no-remote-fallback` | Disable `defuddle.md` remote fallback (default) |
+| `--x-fast-path` | Enable `api.fxtwitter.com` fast path for X/Twitter URLs before launching Chrome (default) |
+| `--no-x-fast-path` | Disable `api.fxtwitter.com` fast path and always use Chrome CDP for X/Twitter (alias: `--no-fast-path`) |
 | `--strict` | Exit with code `2` when programmatic quality gate reports `status: "fail"` |
 | `-q`, `--quiet` | Suppress stdout output |
 | `--print-content` | Print full Markdown/JSON to stdout even when saving to a file |

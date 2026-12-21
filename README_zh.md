@@ -89,7 +89,7 @@ npx skills add hankunpeng/skills --skill yw
   ```
 
 ### 12. 网页剪藏 (`clip`)
-* **说明**：基于 Chrome CDP 与默认开启的多层级去广告引擎（网络层广告域名拦截、DOM/Shadow-DOM 广告与视频列表清洗、伪标题层级归一化），配合 X/Twitter、YouTube 字幕、Hacker News 及通用网页（Defuddle）适配器抓取网页并转换为干净的 Markdown 或结构化 JSON，支持登录/验证码交互等待与本地媒体下载。支持通过 `-g`（GitHub Alerts + 标准相对媒体链接）与 `-o`（Obsidian 单行 Callout + `![[...]]` 本地媒体嵌入）切换输出格式；未传参时检测到目标目录位于 `.obsidian/` 库内则自动切换为 OFM，否则默认输出 GFM。
+* **说明**：基于 Chrome CDP 与默认开启的多层级去广告引擎（网络层广告域名拦截、DOM/Shadow-DOM 广告与视频列表清洗、伪标题层级归一化），配合 X/Twitter（默认启用 `api.fxtwitter.com` 免浏览器快路径并在受限或不完整时自动回退 Chrome CDP）、YouTube 字幕、Hacker News 及通用网页（Defuddle）适配器抓取网页并转换为干净的 Markdown 或结构化 JSON，支持登录/验证码交互等待与本地媒体下载。支持通过 `-g`（GitHub Alerts + 标准相对媒体链接）与 `-o`（Obsidian 单行 Callout + `![[...]]` 本地媒体嵌入）切换输出格式；未传参时检测到目标目录位于 `.obsidian/` 库内则自动切换为 OFM，否则默认输出 GFM。
 * **安装**：
   ```bash
   npx skills add hankunpeng/skills --skill clip
