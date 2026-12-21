@@ -102,11 +102,11 @@ npx skills add hankunpeng/skills --skill yw
   npx skills add hankunpeng/skills --skill clip
   ```
 
-### 14. Playwright Use System Chrome (`playwright-use-chrome`)
-* **Description**: Configure and enforce Playwright to directly use the system's installed Google Chrome browser instead of downloading bulky bundled Chromium/WebKit/Firefox binaries (~1.5GB to 2GB). Provides configuration templates for TypeScript, JavaScript, Python, and CLI test runners.
+### 14. Use System Chrome (`use-system-chrome`)
+* **Description**: Configure and enforce browser automation tools (Playwright, Puppeteer / `puppeteer-core`, Selenium, `@playwright/mcp`, `browser-use`, and `agent-browser`) to reuse the system's installed Google Chrome instead of downloading bulky bundled browser binaries (~500 MB to 2 GB each). Includes configuration templates, skip-download environment setup, and verification scripts.
 * **Installation**:
   ```bash
-  npx skills add hankunpeng/skills --skill playwright-use-chrome
+  npx skills add hankunpeng/skills --skill use-system-chrome
   ```
 
 ### 15. Codex Session Cleanup (`csc`)

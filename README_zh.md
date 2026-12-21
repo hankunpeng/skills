@@ -102,11 +102,11 @@ npx skills add hankunpeng/skills --skill yw
   npx skills add hankunpeng/skills --skill clip
   ```
 
-### 14. Playwright 复用系统 Chrome (`playwright-use-chrome`)
-* **说明**：配置并强制 Playwright 直接使用系统中已安装的 Google Chrome 浏览器，避免下载体积庞大的自带 Chromium/WebKit/Firefox 二进制文件（节省约 1.5 GB ~ 2 GB 磁盘空间）。提供 TypeScript、JavaScript、Python 及命令行测试的标准配置模板。
+### 14. 复用系统 Chrome (`use-system-chrome`)
+* **说明**：配置并强制 Playwright、Puppeteer（`puppeteer-core`）、Selenium、`@playwright/mcp`、`browser-use` 及 `agent-browser` 等浏览器自动化工具复用系统中已安装的 **Google Chrome** 浏览器，避免重复下载体积庞大的内置浏览器二进制文件（每个约 500 MB ~ 2 GB）。提供跨框架配置模板、环境变量配置脚本与验证脚本。
 * **安装**：
   ```bash
-  npx skills add hankunpeng/skills --skill playwright-use-chrome
+  npx skills add hankunpeng/skills --skill use-system-chrome
   ```
 
 ### 15. Codex 会话清理 (`csc`)
