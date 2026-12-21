@@ -1,20 +1,21 @@
 ---
 name: cc
-description: Enforce, validate, lint, and manage Conventional Commits across git repositories. Generates semantic changelogs and installs git hooks. Use this skill whenever the user mentions commit messages, commit conventions, conventional commits, semantic versioning, changelogs, commit linting, git hooks for commits, or wants to standardize their commit format — even if they don't explicitly say "conventional commits".
+description: Enforce, validate, lint, and manage Conventional Commits (spec guidance, commit linting, semantic changelogs, commit-msg git hooks), and perform scoped Git commits with optional push via `$cc`, `/cc`, `cc @file`, `$cc -p`, or `/cc -p @file`. Advisory and utility requests (drafting messages, linting, hooks, changelogs) do not execute `git commit` or `git push` unless explicitly requested.
 ---
 
-# Conventional Commits Skill
+# Conventional Commits (`cc`)
 
-This skill enforces, validates, and manages Conventional Commits inside repositories.
+Use this skill both to enforce Conventional Commits conventions and to commit (and optionally push) scoped Git changes while preserving unrelated edits and staged work.
 
-## When to Use This Skill
+## 1. Invocation & Mode Dispatch
 
-- **Writing commit messages**: Format the user's changes as a proper Conventional Commit message.
-- **Linting commits**: Run `scripts/commit-lint.sh` to validate a commit message.
-- **Generating changelogs**: Run `scripts/generate-changelog.sh` to produce a grouped changelog from git history.
-- **Installing hooks**: Run `scripts/install-git-hook.sh` to set up automatic commit message linting in a repository.
+- **Scoped Commit / Push mode**: Run when the user explicitly invokes `$cc`, `/cc`, `cc @file`, `$cc -p`, `/cc -p @file`, or explicitly asks to commit/push changes.
+  - Parse an optional leading flag immediately after `$cc` / `/cc` / `cc`: `-p` or `--push`. Strip only that leading flag before inspecting remaining paths or commit message text.
+  - **Default (no `-p` / `--push` and no explicit push request)**: commit locally only — NEVER push.
+  - **With `-p` / `--push` (or an explicit request to push)**: run remote preflight checks BEFORE committing, then commit, push, and verify.
+- **Advisory / Utility mode**: When the user only asks to draft, review, or explain a commit message, lint a message, install a git hook, or generate a changelog, perform only that task. NEVER run `git add`, `git commit`, or `git push`.
 
-## Core Message Format
+## 2. Commit Message Format & Content Rules
 
 ```text
 <type>[optional scope][optional !]: <description>
@@ -24,110 +25,72 @@ This skill enforces, validates, and manages Conventional Commits inside reposito
 [optional footer(s)]
 ```
 
-### Message Content
+- **Accepted types** (validated by `scripts/commit-lint.sh`): `init`, `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert` (`init` is a custom type for initial repository or project setup).
+- **Net-change rules**:
+  - Describe the commit's net change relative to the prior committed state. State the final result, not the implementation process.
+  - Do not narrate temporary implementations or abandoned attempts. Never claim to remove, replace, restore, or revert a state that never existed in committed history.
+  - Use the body for verified, durable context (motivation, root cause, constraints, risks, compatibility impact, or migration guidance) rather than a chronology of attempts. Do not invent context unsupported by available evidence.
+- **Breaking changes**: Append `!` after the type/scope before `:` and/or add a `BREAKING CHANGE:` footer.
 
-- Write the description as the commit's net change relative to the prior committed state. State the final result, not the implementation process.
-- Do not narrate temporary implementations or abandoned attempts. Never claim to remove, replace, restore, or revert a state that never existed in committed history.
-- Use the body for verified, durable context that helps future maintainers, such as motivation, root cause, constraints, risks, compatibility impact, or migration guidance. Explain trade-offs as reasons for the final design rather than as a chronology of attempts, and do not invent context unsupported by the available evidence.
+For the full type matrix, SemVer mapping, footer conventions, and additional examples, read [references/conventional-commits-spec.md](references/conventional-commits-spec.md) and [examples/commit-messages.md](examples/commit-messages.md).
 
-### Types
+## 3. Scoped Commit Workflow (`$cc` / `$cc -p`)
 
-The linter accepts the types below. `init` is a custom type for initial repository or project setup; Conventional Commits allows projects to define additional types.
+### Identify the change
 
-- `init`: Initial setup of a repository or project.
-- `feat`: A new feature for the user.
-- `fix`: A bug fix for the user.
-- `docs`: Documentation changes.
-- `style`: Formatting changes that do not affect code meaning.
-- `refactor`: Code changes that neither fix a bug nor add a feature.
-- `perf`: Code changes that improve performance.
-- `test`: Adding or correcting tests.
-- `build`: Changes affecting build systems or external dependencies.
-- `ci`: Changes to CI configuration scripts.
-- `chore`: General maintenance.
-- `revert`: Reverts a previous commit.
+- From the repository root, inspect `git status --untracked-files=all` and recent commit subjects. Use the paths named in the invocation (after stripping any leading `-p` / `--push`), or the changes attributable to the current task for a bare invocation. Ask for paths if that scope is unclear. If the selected paths have no changes, report that and stop.
+- Follow local references in target files to changed companion files, such as front matter image paths and Markdown links. Use a matching asset directory to locate candidates and include individual files with a verified connection to the target. Honor explicit limits such as "only this file." Expand selected directories to exact changed paths and account for both sides of a rename when both are in scope.
+- If Git is resolving a merge, rebase, cherry-pick, revert, or conflicts, report the active operation before changing the index.
+- Use the supplied commit message or draft a Conventional Commit subject describing the net change. Follow the repository's conventions and use its message validator if available. Otherwise, run `bash "<skill_dir>/scripts/commit-lint.sh" < "$message_file"` on the exact message to commit.
 
-### Scope
+### Check what the push would publish (only when pushing)
 
-The optional scope provides additional context, enclosed in parentheses after the type. Scopes should be lowercase and may contain letters, numbers, hyphens, and underscores (e.g., `feat(auth)`, `fix(api-client)`).
+Skip this section unless `-p` / `--push` was passed or the user explicitly asked to push.
 
-### Breaking Changes
+- Resolve one remote and destination branch from the user's instruction or the current branch's Git push configuration. If the destination is ambiguous, get it from the user before committing. Use `git remote get-url --push --all "$remote"` to find the endpoint for remote reads. If it lists several URLs, clarify which endpoint to use.
+- Fetch the destination branch and compare its tip with the current `HEAD`. If the destination is ahead or histories diverge, report the discrepancy before staging. If local commits are already ahead, inspect the outgoing commit list and proceed only when publishing those commits is also in scope. When creating a remote branch, verify it is absent and account for the local history that creating it would publish. Treat a failed remote query separately from an absent branch.
 
-A breaking change is indicated by appending `!` after the type/scope and before the colon:
+### Commit the selected paths
 
-```text
-feat(api)!: remove deprecated endpoints
-```
+Use a nonempty array `paths` of approved repository-relative file paths and a file `message_file` containing the validated message. If a selected file has both staged and unstaged changes, resolve which version is intended before replacing its staged content. For a whole-file commit, set `stage_paths` to the approved paths that need staging. A deletion already staged and still absent on disk only needs to appear in `paths`. Skip `git add` when `stage_paths` is empty.
 
-Alternatively, include a `BREAKING CHANGE:` footer in the message body.
-
-### Footers
-
-Footers follow the format `<token>: <value>` or `<token> #<value>`, one per line:
-
-```text
-feat(auth): add OAuth2 support
-
-Implements the full OAuth2 authorization code flow.
-
-BREAKING CHANGE: removed legacy session-based auth
-Refs #1234
-Reviewed-by: Alice
-```
-
-## Examples
-
-**Example 1 — Simple feature:**
-```
-feat(auth): add email verification
-```
-
-**Example 2 — Bug fix with scope:**
-```
-fix(parser): handle empty input without crash
-```
-
-**Example 3 — Breaking change with body and footer:**
-```
-refactor(api)!: rename user endpoints
-
-All /v1/user/* endpoints have been moved to /v2/users/*.
-
-BREAKING CHANGE: /v1/user/* endpoints no longer exist
-Refs #567
-```
-
-**Example 4 — Describe the net change, not uncommitted history:**
-```
-feat(cache): add in-memory caching
-```
-Do not write `refactor(cache): replace Redis with in-memory caching` unless the Redis implementation exists in the prior committed state.
-
-**Example 5 — Invalid (missing type):**
-```
-added new login page
-```
-
-## Scripts Included
-
-- `scripts/commit-lint.sh`: Checks if a commit message conforms to the Conventional Commits regex.
-- `scripts/install-git-hook.sh`: Installs a `commit-msg` git hook into a target repository to automatically run the lint script on commit.
-- `scripts/generate-changelog.sh`: Parses git history and generates grouped Changelogs.
-
-## Usage
-
-### Linting a commit message
-To lint a message, pass the message text or a file containing the message:
 ```bash
-<skill_dir>/scripts/commit-lint.sh "feat(auth): add email verification"
+git --literal-pathspecs add -- "${stage_paths[@]}"
+git --literal-pathspecs diff --cached --check -- "${paths[@]}"
+git --literal-pathspecs diff --cached --no-renames --name-status -- "${paths[@]}"
 ```
 
-### Installing the git hook in a repository
+Compare the staged paths with the approved scope and record the staged diff. Before committing, verify with `git --literal-pathspecs diff --quiet -- "${paths[@]}"` that the working copies still match the staged versions. Commit by path so Git preserves unrelated staging:
+
 ```bash
-<skill_dir>/scripts/install-git-hook.sh /path/to/repository
+git --literal-pathspecs commit --only -F "$message_file" -- "${paths[@]}"
 ```
 
-### Generating a Changelog
+Keep Git hooks enabled. Record the new commit hash and check its parent, final message, and diff against the approved result using `git diff-tree --root --no-commit-id -r --no-renames --name-status "$commit"` (includes initial commits). If a hook or concurrent edit changed the expected result, report the discrepancy before publishing (or in the report when not pushing).
+
+- **If not pushing**: report the commit hash, subject, and actual changed paths, and stop.
+
+### Push and verify (only when pushing)
+
+Push the verified hash to the chosen branch. Use the remote's name when it has one effective push URL, or the individually selected endpoint when it has several:
+
 ```bash
-<skill_dir>/scripts/generate-changelog.sh HEAD~5..HEAD
+git push --no-follow-tags --recurse-submodules=no -- "$remote" "${commit}:refs/heads/$branch"
 ```
+
+Use a normal fast-forward push. If the named remote is configured as a mirror, disable mirror mode for this invocation with `git -c "remote.$remote.mirror=false" push …`. Check the endpoint with `git ls-remote --exit-code --refs "$push_url" "refs/heads/$branch"`. If the remote advanced beyond the pushed hash, fetch and verify the commit is an ancestor of its tip. Report the commit hash and subject, actual changed paths, and verified remote branch or specific push failure. Retry a failed push with the existing commit hash after rechecking scope and destination.
+
+## 4. Scripts & Utilities
+
+- **Lint a commit message** (accepts text, a file path, or stdin):
+  ```bash
+  <skill_dir>/scripts/commit-lint.sh "feat(auth): add email verification"
+  ```
+- **Install the `commit-msg` git hook**:
+  ```bash
+  <skill_dir>/scripts/install-git-hook.sh /path/to/repository
+  ```
+- **Generate a changelog from git history**:
+  ```bash
+  <skill_dir>/scripts/generate-changelog.sh HEAD~5..HEAD
+  ```
