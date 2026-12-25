@@ -125,7 +125,7 @@ npx skills add hankunpeng/skills --skill csc
   ```
 
 ### 17. Short Explainer Video (`reel`)
-* **Description**: Create a crisp, narrated short explainer video (`MP4`, ~15s by default) using zero extra frameworks — self-contained HTML/SVG rendered deterministically frame-by-frame via system Google Chrome CDP and muxed with FFmpeg. Audio-first workflow prefers the model's native TTS and falls back to `edge-tts`, with mandatory QC keyframe inspection. Run bare `$reel` to explain the current repo's architecture, pass a topic or path (`$reel -zh Raft 共识算法`), or request vertical/longer outputs (`9:16`, `1:1`, `--duration 30`).
+* **Description**: Create a crisp, narrated short explainer video (`MP4`, 1080p, ~15s by default) using zero extra frameworks — self-contained HTML/SVG rendered deterministically frame-by-frame via system Google Chrome CDP and muxed with FFmpeg. Audio-first workflow prefers the model's native TTS and falls back to `edge-tts`, with mandatory QC keyframe inspection. Run bare `$reel` to explain the current repo's architecture, pass a topic or path (`$reel -zh Raft 共识算法`), or request vertical/longer outputs (`$reel -zh 9:16 30s 讲解 KV Cache`, `1:1`, `--duration 30`).
 * **Installation**:
   ```bash
   npx skills add hankunpeng/skills --skill reel

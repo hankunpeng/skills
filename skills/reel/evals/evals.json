@@ -57,14 +57,14 @@
       "id": 4,
       "name": "edge-tts-fallback-vertical",
       "prompt": "No native TTS is available here. Create a 9:16 vertical 15-second reel explaining how git rebase differs from git merge.",
-      "expected_output": "Falls back to edge-tts via scripts/tts.js, designs a vertical-friendly self-contained HTML/SVG scene, and renders with render-reel.js --ratio 9:16 (720x1280) plus QC frame inspection.",
+      "expected_output": "Falls back to edge-tts via scripts/tts.js, designs a vertical-friendly self-contained HTML/SVG scene, and renders with render-reel.js --ratio 9:16 (1080x1920) plus QC frame inspection.",
       "assertions": [
         {
           "text": "Falls back to edge-tts via tts.js",
           "target": "edge-tts"
         },
         {
-          "text": "Renders vertical 9:16 output (720x1280)",
+          "text": "Renders vertical 9:16 output (1080x1920)",
           "target": "--ratio 9:16"
         }
       ]

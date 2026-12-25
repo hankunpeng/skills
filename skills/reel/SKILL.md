@@ -15,9 +15,19 @@ Use `$reel` in Codex and `/reel` in agents that expose skills as slash commands.
    - Bare `$reel` / `/reel` / `$reel -zh`: explain the architecture of the current workspace repository (or the most recent technical topic in the conversation if not inside a repo).
 3. **Output defaults** (override when the user asks):
    - **Target duration**: ~15 seconds (e.g., "30s" or `--duration 30` to override).
-   - **Aspect ratio**: `16:9` (`1280x720`). Supports `9:16` (`720x1280`) and `1:1` (`1080x1080`).
+   - **Aspect ratio**: `16:9` (`1920x1080`). Supports `9:16` (`1080x1920`) and `1:1` (`1080x1080`). Pass `--width 1280 --height 720` when faster 720p rendering is desired.
    - **Output path**: `./<concise-english-slug>-reel.mp4` in the current working directory.
    - **Temp files**: create a working directory with `mktemp -d` for `beats.json`, narration audio, `timeline.json`, `scene.html`, and `qc/`. Clean it up after visual QC unless the user explicitly asks to keep the source files.
+
+Common chat invocations:
+
+```text
+$reel                                       # Current repo architecture (~15s, 16:9)
+$reel -zh Raft 共识算法                      # Simplified Chinese concept explainer (~15s, 16:9)
+$reel -zh 9:16 30s 讲解 KV Cache            # Vertical 30s Simplified Chinese concept explainer (1080x1920)
+$reel explain ./src/router                  # Specific module or directory
+/reel 9:16 30s explain HTTP caching         # Vertical 30s English explainer
+```
 
 ## 2. Narrative & Pacing Craft
 
@@ -65,6 +75,7 @@ Always measure real audio timing before designing animation durations.
   ```bash
   node "<skill_dir>/scripts/tts.js" --beats "<tmp>/beats.json" --lang en \
     --out "<tmp>/narration.m4a" --timeline "<tmp>/timeline.json" --json
+  # Simplified Chinese (e.g., 30s concept explainer): use --lang zh
   ```
   Default voices cover `en` (`en-US-AndrewMultilingualNeural`), `zh` (`zh-CN-XiaoxiaoNeural`), `ja`, `ko`, `es`, `fr`, and `de`. Override with `--voice <NAME>`, adjust pace with `--rate +8%`, or pass `--proxy <URL>` if needed. (The script uses `edge-tts` from `PATH`, falling back to `uvx edge-tts`.)
 - **Duration gate**: For a ~15s target, aim for `timeline.totalMs` in **12,000–19,000 ms**. If it runs noticeably over or under, tighten or adjust `beats.json` (or slightly tune `--rate`) and re-run TTS **before** rendering video.
@@ -93,6 +104,8 @@ node "<skill_dir>/scripts/render-reel.js" \
   --ratio 16:9 \
   --qc-dir "<tmp>/qc" \
   --json
+# Vertical 9:16 (1080x1920): replace --ratio 16:9 with --ratio 9:16
+# Faster 720p option: add --width 1280 --height 720
 ```
 
 - **Visual QC is mandatory**: Inspect **every** PNG frame saved in `<tmp>/qc/` using your image/file viewer tool. Verify:

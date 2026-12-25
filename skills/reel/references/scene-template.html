@@ -15,7 +15,7 @@
       --accent-soft: #E0E7FF;
       --highlight: #D97706;
       --highlight-soft: #FEF3C7;
-      --safe: clamp(32px, 5.5vmin, 64px);
+      --safe: clamp(32px, 5.5vmin, 72px);
     }
 
     * {
@@ -63,7 +63,7 @@
     }
 
     .kicker {
-      font-size: clamp(12px, 1.8vmin, 15px);
+      font-size: clamp(12px, 1.8vmin, 20px);
       font-weight: 700;
       letter-spacing: 0.08em;
       text-transform: uppercase;
@@ -71,7 +71,7 @@
     }
 
     .title {
-      font-size: clamp(24px, 4.2vmin, 40px);
+      font-size: clamp(24px, 4.2vmin, 54px);
       font-weight: 800;
       letter-spacing: -0.02em;
       line-height: 1.1;
@@ -90,7 +90,7 @@
       border-radius: 999px;
       background: var(--surface);
       border: 1.5px solid var(--line);
-      font-size: clamp(12px, 1.8vmin, 14px);
+      font-size: clamp(12px, 1.8vmin, 20px);
       font-weight: 700;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
@@ -98,7 +98,7 @@
     }
 
     .progress-track {
-      width: clamp(72px, 14vmin, 140px);
+      width: clamp(72px, 14vmin, 180px);
       height: 8px;
       border-radius: 999px;
       background: var(--line);
@@ -136,7 +136,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: clamp(68px, 11vmin, 96px);
+      min-height: clamp(68px, 11vmin, 128px);
       padding: clamp(14px, 2.2vmin, 22px) clamp(20px, 3.6vmin, 36px);
       border-radius: 18px;
       background: var(--ink);
@@ -151,11 +151,11 @@
     }
 
     .caption-text {
-      font-size: clamp(19px, 3.2vmin, 30px);
+      font-size: clamp(19px, 3.2vmin, 40px);
       font-weight: 650;
       line-height: 1.32;
       letter-spacing: -0.01em;
-      max-width: 960px;
+      max-width: min(88vw, 1380px);
     }
 
     /* Preview controls (hidden in headless render) */
