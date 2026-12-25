@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reel Scene Template</title>
+  <style>
+    :root {
+      --bg: #F7F5F0;
+      --surface: #FFFFFF;
+      --ink: #141820;
+      --muted: #525B6C;
+      --line: #D7D2C8;
+      --accent: #1D4ED8;
+      --accent-soft: #E0E7FF;
+      --highlight: #D97706;
+      --highlight-soft: #FEF3C7;
+      --safe: clamp(32px, 5.5vmin, 64px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: clamp(16px, 2.8vmin, 28px);
+      padding: var(--safe);
+      background:
+        radial-gradient(circle at 12% 14%, rgba(29, 78, 216, 0.055), transparent 42%),
+        radial-gradient(circle at 88% 82%, rgba(217, 119, 6, 0.065), transparent 44%),
+        var(--bg);
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .kicker {
+      font-size: clamp(12px, 1.8vmin, 15px);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .title {
+      font-size: clamp(24px, 4.2vmin, 40px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+      color: var(--ink);
+    }
+
+    .progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .beat-pill {
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1.5px solid var(--line);
+      font-size: clamp(12px, 1.8vmin, 14px);
+      font-weight: 700;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .progress-track {
+      width: clamp(72px, 14vmin, 140px);
+      height: 8px;
+      border-radius: 999px;
+      background: var(--line);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+
+    .canvas-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface);
+      border: 2px solid var(--line);
+      border-radius: 24px;
+      padding: clamp(14px, 2.5vmin, 28px);
+      overflow: hidden;
+      box-shadow: 0 18px 42px rgba(20, 24, 32, 0.06);
+    }
+
+    .diagram {
+      width: 100%;
+      height: 100%;
+      max-height: 100%;
+      display: block;
+    }
+
+    .caption-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: clamp(68px, 11vmin, 96px);
+      padding: clamp(14px, 2.2vmin, 22px) clamp(20px, 3.6vmin, 36px);
+      border-radius: 18px;
+      background: var(--ink);
+      color: #FFFFFF;
+      text-align: center;
+      border: 2px solid var(--ink);
+    }
+
+    .caption-bar.punchline {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .caption-text {
+      font-size: clamp(19px, 3.2vmin, 30px);
+      font-weight: 650;
+      line-height: 1.32;
+      letter-spacing: -0.01em;
+      max-width: 960px;
+    }
+
+    /* Preview controls (hidden in headless render) */
+    .preview-controls {
+      position: fixed;
+      right: 18px;
+      bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1.5px solid var(--line);
+      box-shadow: 0 8px 24px rgba(20, 24, 32, 0.12);
+      z-index: 20;
+      font-size: 13px;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .preview-controls.hidden {
+      display: none;
+    }
+
+    .preview-btn {
+      border: none;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 5px 12px;
+      cursor: pointer;
+    }
+
+    .preview-range {
+      width: 140px;
+      accent-color: var(--accent);
+    }
+
+    @media (max-aspect-ratio: 4/5) {
+      .topbar {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+      }
+      .caption-bar {
+        min-height: 120px;
+      }
+      .caption-text {
+        font-size: clamp(20px, 4.4vw, 34px);
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <header class="topbar">
+      <div class="title-group">
+        <div class="kicker" id="kicker">Architecture in 15 Seconds</div>
+        <h1 class="title" id="sceneTitle">How This Reel Pipeline Works</h1>
+      </div>
+      <div class="progress-wrap">
+        <div class="beat-pill" id="beatPill">01 / 04</div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
+    </header>
+
+    <section class="canvas-card" aria-label="Architecture diagram">
+      <svg class="diagram" id="diagram" viewBox="0 0 1000 420" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 1 L10 5 L0 9 z" fill="#1D4ED8"></path>
+          </marker>
+          <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 1 L10 5 L0 9 z" fill="#D97706"></path>
+          </marker>
+        </defs>
+
+        <!-- Subtle background grid -->
+        <g opacity="0.35">
+          <line x1="60" y1="210" x2="940" y2="210" stroke="#D7D2C8" stroke-width="1.5" stroke-dasharray="6 10"></line>
+        </g>
+
+        <!-- Connectors -->
+        <path id="edge-1" d="M 288 210 L 376 210" stroke="#1D4ED8" stroke-width="5" stroke-linecap="round" fill="none" marker-end="url(#arrowBlue)" opacity="0"></path>
+        <path id="edge-2" d="M 623 210 L 711 210" stroke="#1D4ED8" stroke-width="5" stroke-linecap="round" fill="none" marker-end="url(#arrowBlue)" opacity="0"></path>
+        <path id="edge-return" d="M 500 308 C 500 364, 165 364, 165 316" stroke="#D97706" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="10 8" fill="none" marker-end="url(#arrowAmber)" opacity="0"></path>
+
+        <!-- Node 1: Script & Audio -->
+        <g id="node-0">
+          <rect id="ring-0" x="48" y="114" width="234" height="192" rx="26" fill="none" stroke="#1D4ED8" stroke-width="5" opacity="0"></rect>
+          <rect x="60" y="126" width="210" height="168" rx="20" fill="#F7F5F0" stroke="#141820" stroke-width="2.5"></rect>
+          <rect x="82" y="148" width="46" height="28" rx="8" fill="#E0E7FF"></rect>
+          <text x="105" y="167" text-anchor="middle" font-size="14" font-weight="800" fill="#1D4ED8">01</text>
+          <text x="82" y="210" font-size="24" font-weight="800" fill="#141820">Audio First</text>
+          <text x="82" y="240" font-size="16" font-weight="500" fill="#525B6C">Short script + TTS</text>
+          <text x="82" y="264" font-size="15" font-weight="700" fill="#1D4ED8">sets every beat</text>
+        </g>
+
+        <!-- Node 2: HTML/SVG Stage -->
+        <g id="node-1">
+          <rect id="ring-1" x="383" y="114" width="234" height="192" rx="26" fill="none" stroke="#1D4ED8" stroke-width="5" opacity="0"></rect>
+          <rect x="395" y="126" width="210" height="168" rx="20" fill="#F7F5F0" stroke="#141820" stroke-width="2.5"></rect>
+          <rect x="417" y="148" width="46" height="28" rx="8" fill="#E0E7FF"></rect>
+          <text x="440" y="167" text-anchor="middle" font-size="14" font-weight="800" fill="#1D4ED8">02</text>
+          <text x="417" y="210" font-size="24" font-weight="800" fill="#141820">HTML Stage</text>
+          <text x="417" y="240" font-size="16" font-weight="500" fill="#525B6C">renderAt(timeMs)</text>
+          <text x="417" y="264" font-size="15" font-weight="700" fill="#1D4ED8">zero dropped frames</text>
+        </g>
+
+        <!-- Node 3: MP4 Output -->
+        <g id="node-2">
+          <rect id="ring-2" x="718" y="114" width="234" height="192" rx="26" fill="none" stroke="#D97706" stroke-width="5" opacity="0"></rect>
+          <rect x="730" y="126" width="210" height="168" rx="20" fill="#F7F5F0" stroke="#141820" stroke-width="2.5"></rect>
+          <rect x="752" y="148" width="46" height="28" rx="8" fill="#FEF3C7"></rect>
+          <text x="775" y="167" text-anchor="middle" font-size="14" font-weight="800" fill="#D97706">03</text>
+          <text x="752" y="210" font-size="24" font-weight="800" fill="#141820">FFmpeg MP4</text>
+          <text x="752" y="240" font-size="16" font-weight="500" fill="#525B6C">H.264 + AAC mux</text>
+          <text x="752" y="264" font-size="15" font-weight="700" fill="#D97706">ready to share</text>
+        </g>
+
+        <!-- Flow label -->
+        <g id="sync-badge" opacity="0">
+          <rect x="256" y="330" width="166" height="32" rx="16" fill="#FEF3C7" stroke="#D97706" stroke-width="2"></rect>
+          <text x="339" y="351" text-anchor="middle" font-size="14" font-weight="700" fill="#92400E">TIMELINE SYNC</text>
+        </g>
+      </svg>
+    </section>
+
+    <footer class="caption-bar" id="captionBar">
+      <p class="caption-text" id="captionText">Loading timeline...</p>
+    </footer>
+  </main>
+
+  <div class="preview-controls" id="previewControls">
+    <button class="preview-btn" id="playBtn" type="button">Play</button>
+    <input class="preview-range" id="scrubber" type="range" min="0" max="15000" value="0" step="10">
+    <span id="clock">0.0s</span>
+  </div>
+
+  <script>
+    const DEFAULT_TIMELINE = {
+      totalMs: 14000,
+      beats: [
+        { id: "hook", startMs: 250, endMs: 3200, text: "Need a 15-second video explaining your repo? Here is how it works." },
+        { id: "audio-first", startMs: 3380, endMs: 6900, text: "First, narration generates the voice track and measures every real pause." },
+        { id: "deterministic", startMs: 7080, endMs: 10600, text: "Then Chrome snaps each SVG frame to the exact clock — zero jitter." },
+        { id: "punchline", startMs: 10780, endMs: 13550, text: "FFmpeg muxes it into a crisp MP4. Zero frameworks required." },
+      ],
+    };
+
+    const timeline = (window.__REEL_TIMELINE__ && Array.isArray(window.__REEL_TIMELINE__.beats) && window.__REEL_TIMELINE__.beats.length > 0)
+      ? window.__REEL_TIMELINE__
+      : DEFAULT_TIMELINE;
+
+    // Deterministic animation helpers
+    const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const progress = (now, start, end) => (end <= start ? 1 : clamp((now - start) / (end - start)));
+    const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+    const easeInOutCubic = t => {
+      const x = clamp(t);
+      return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    };
+    const spring = t => {
+      const x = clamp(t);
+      if (x === 0 || x === 1) return x;
+      return 1 - Math.exp(-7 * x) * Math.cos(10 * x);
+    };
+
+    const els = {
+      beatPill: document.getElementById("beatPill"),
+      progressFill: document.getElementById("progressFill"),
+      captionBar: document.getElementById("captionBar"),
+      captionText: document.getElementById("captionText"),
+      nodes: [
+        document.getElementById("node-0"),
+        document.getElementById("node-1"),
+        document.getElementById("node-2"),
+      ],
+      rings: [
+        document.getElementById("ring-0"),
+        document.getElementById("ring-1"),
+        document.getElementById("ring-2"),
+      ],
+      edge1: document.getElementById("edge-1"),
+      edge2: document.getElementById("edge-2"),
+      edgeReturn: document.getElementById("edge-return"),
+      syncBadge: document.getElementById("sync-badge"),
+      controls: document.getElementById("previewControls"),
+      playBtn: document.getElementById("playBtn"),
+      scrubber: document.getElementById("scrubber"),
+      clock: document.getElementById("clock"),
+    };
+
+    const edge1Len = els.edge1.getTotalLength();
+    const edge2Len = els.edge2.getTotalLength();
+    els.edge1.style.strokeDasharray = `${edge1Len}`;
+    els.edge2.style.strokeDasharray = `${edge2Len}`;
+
+    function findActiveBeatIndex(timeMs) {
+      const beats = timeline.beats;
+      for (let i = 0; i < beats.length; i++) {
+        if (timeMs >= beats[i].startMs && timeMs <= beats[i].endMs) return i;
+        if (i < beats.length - 1 && timeMs > beats[i].endMs && timeMs < beats[i + 1].startMs) return i;
+      }
+      if (timeMs < beats[0].startMs) return 0;
+      return beats.length - 1;
+    }
+
+    const NODE_CENTERS = [
+      { cx: 165, cy: 210 },
+      { cx: 500, cy: 210 },
+      { cx: 835, cy: 210 },
+    ];
+
+    function setNodeState(el, idx, enterP, isActive) {
+      const e = easeOutCubic(enterP);
+      const scale = lerp(0.92, isActive ? 1.035 : 1.0, spring(enterP));
+      const y = lerp(24, isActive ? -4 : 0, e);
+      el.setAttribute("opacity", e.toFixed(3));
+      const { cx, cy } = NODE_CENTERS[idx];
+      el.setAttribute("transform", `translate(${cx} ${cy + y}) scale(${scale.toFixed(4)}) translate(${-cx} ${-cy})`);
+    }
+
+    window.renderAt = function renderAt(timeMs, totalMsArg) {
+      const totalMs = totalMsArg || timeline.totalMs || 14000;
+      const t = clamp(timeMs, 0, totalMs);
+      const beats = timeline.beats;
+      const idx = findActiveBeatIndex(t);
+      const activeBeat = beats[idx];
+      const isLast = idx === beats.length - 1;
+
+      // Top bar progress
+      const pad2 = n => String(n).padStart(2, "0");
+      els.beatPill.textContent = `${pad2(idx + 1)} / ${pad2(beats.length)}`;
+      els.progressFill.style.width = `${((t / totalMs) * 100).toFixed(2)}%`;
+
+      // Caption bar
+      const localP = progress(t, activeBeat.startMs, activeBeat.startMs + 280);
+      els.captionText.textContent = activeBeat.text || "";
+      els.captionText.style.opacity = easeOutCubic(localP).toFixed(3);
+      els.captionText.style.transform = `translateY(${lerp(8, 0, easeOutCubic(localP)).toFixed(2)}px)`;
+      els.captionBar.classList.toggle("punchline", isLast);
+
+      // Node choreography mapped across beat windows
+      const b0 = beats[0];
+      const b1 = beats[Math.min(1, beats.length - 1)];
+      const b2 = beats[Math.min(2, beats.length - 1)];
+      const b3 = beats[beats.length - 1];
+
+      const n0Enter = progress(t, 0, Math.min(b0.startMs + 500, totalMs * 0.14));
+      const n1Enter = progress(t, b1.startMs - 150, b1.startMs + 500);
+      const n2Enter = progress(t, b2.startMs - 150, b2.startMs + 500);
+
+      const activeNode = idx === 0 ? -1 : idx === 1 ? 0 : idx === 2 ? 1 : 2;
+      setNodeState(els.nodes[0], 0, n0Enter, activeNode === 0 || (isLast && idx >= 3));
+      setNodeState(els.nodes[1], 1, Math.max(0.22 * n0Enter, n1Enter), activeNode === 1);
+      setNodeState(els.nodes[2], 2, Math.max(0.22 * n0Enter, n2Enter), activeNode === 2);
+
+      // Highlight rings
+      els.rings.forEach((ring, i) => {
+        const show = activeNode === i ? easeOutCubic(progress(t, activeBeat.startMs, activeBeat.startMs + 260)) : 0;
+        ring.setAttribute("opacity", show.toFixed(3));
+      });
+
+      // Edge stroke reveals (hide arrowheads until shaft starts drawing)
+      const e1 = easeInOutCubic(progress(t, b1.startMs, b1.startMs + 750));
+      const e2 = easeInOutCubic(progress(t, b2.startMs, b2.startMs + 750));
+      els.edge1.style.strokeDashoffset = `${((1 - e1) * edge1Len).toFixed(2)}`;
+      els.edge1.setAttribute("opacity", e1 > 0.05 ? "1" : "0");
+      els.edge1.setAttribute("marker-end", e1 > 0.85 ? "url(#arrowBlue)" : "none");
+      els.edge2.style.strokeDashoffset = `${((1 - e2) * edge2Len).toFixed(2)}`;
+      els.edge2.setAttribute("opacity", e2 > 0.05 ? "1" : "0");
+      els.edge2.setAttribute("marker-end", e2 > 0.85 ? "url(#arrowBlue)" : "none");
+
+      // Sync feedback arc on later beats
+      const syncP = easeOutCubic(progress(t, b3.startMs - 200, b3.startMs + 450));
+      els.edgeReturn.setAttribute("opacity", syncP.toFixed(3));
+      els.syncBadge.setAttribute("opacity", syncP.toFixed(3));
+
+      // Keep preview controls synced when interactive
+      if (!window.__REEL_HEADLESS__) {
+        els.scrubber.value = String(Math.round(t));
+        els.clock.textContent = `${(t / 1000).toFixed(1)}s`;
+      }
+    };
+
+    // Hide interactive preview controls during headless frame capture
+    if (window.__REEL_HEADLESS__) {
+      els.controls.classList.add("hidden");
+    } else {
+      const totalMs = timeline.totalMs || 14000;
+      els.scrubber.max = String(totalMs);
+      let playing = false;
+      let currentMs = 0;
+      let lastTs = null;
+
+      function tick(ts) {
+        if (!playing) return;
+        if (lastTs !== null) {
+          currentMs += ts - lastTs;
+          if (currentMs >= totalMs) {
+            currentMs = 0;
+          }
+        }
+        lastTs = ts;
+        window.renderAt(currentMs, totalMs);
+        requestAnimationFrame(tick);
+      }
+
+      els.playBtn.addEventListener("click", () => {
+        playing = !playing;
+        els.playBtn.textContent = playing ? "Pause" : "Play";
+        lastTs = null;
+        if (playing) requestAnimationFrame(tick);
+      });
+
+      els.scrubber.addEventListener("input", () => {
+        playing = false;
+        els.playBtn.textContent = "Play";
+        currentMs = Number(els.scrubber.value);
+        window.renderAt(currentMs, totalMs);
+      });
+    }
+
+    // Always render frame 0 on load
+    window.renderAt(0, timeline.totalMs || 14000);
+  </script>
+</body>
+</html>

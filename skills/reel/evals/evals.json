@@ -1,0 +1,89 @@
+{
+  "skill_name": "reel",
+  "evals": [
+    {
+      "id": 1,
+      "name": "repo-architecture-15s-en",
+      "prompt": "Make an explanatory video with audio narration explaining how the architecture of this repo works. Aim for 15 seconds or so. Assume the viewer has no context and will only watch the video quickly once. Stick to 2-3 ideas and explain them like you're talking to a friend. Save any punchy lines for a few big moments.",
+      "expected_output": "Distills 2-3 core architectural ideas, writes a tight ~32-42 word script (beats.json), generates narration audio FIRST (native TTS if available, else edge-tts) to measure exact timing, builds a deterministic self-contained HTML/SVG scene with window.renderAt(), renders MP4 via render-reel.js with --qc-dir, visually inspects all QC frames, and delivers the final .mp4 path with metadata.",
+      "assertions": [
+        {
+          "text": "Script focuses on 2-3 core ideas in ~32-45 words for ~15 seconds",
+          "target": "beats.json"
+        },
+        {
+          "text": "Follows audio-first workflow (TTS and timeline.json before rendering video)",
+          "target": "timeline.json"
+        },
+        {
+          "text": "Uses render-reel.js with QC keyframe extraction and inspects frames before delivering MP4",
+          "target": ".mp4"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "chinese-flag-concept-reel",
+      "prompt": "$reel -zh Raft 共识算法",
+      "expected_output": "Writes a natural Simplified Chinese spoken script (~55-75 characters across 3-4 beats) with zero translationese, runs tts.js with --lang zh (or native Chinese TTS), fully localizes on-screen SVG labels and captions in Simplified Chinese, and renders a crisp MP4.",
+      "assertions": [
+        {
+          "text": "All narration and on-screen captions/SVG labels are in Simplified Chinese (~55-75 chars)",
+          "target": "zh"
+        },
+        {
+          "text": "Uses Chinese voice selection (--lang zh or native Chinese TTS)",
+          "target": "zh-CN"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "native-tts-priority-over-edge-tts",
+      "prompt": "Make a 15-second reel explaining how HTTP caching works. Note: this runtime provides a native TTS tool that outputs per-beat WAV files.",
+      "expected_output": "Prioritizes the runtime's native TTS tool over edge-tts, synthesizes per-beat clips, then uses tts.js --concat with --beats to assemble padded narration.m4a and timeline.json before rendering with render-reel.js.",
+      "assertions": [
+        {
+          "text": "Uses native TTS tool first instead of jumping straight to edge-tts",
+          "target": "--concat"
+        },
+        {
+          "text": "Records real measured beat durations in timeline.json",
+          "target": "timeline.json"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "edge-tts-fallback-vertical",
+      "prompt": "No native TTS is available here. Create a 9:16 vertical 15-second reel explaining how git rebase differs from git merge.",
+      "expected_output": "Falls back to edge-tts via scripts/tts.js, designs a vertical-friendly self-contained HTML/SVG scene, and renders with render-reel.js --ratio 9:16 (720x1280) plus QC frame inspection.",
+      "assertions": [
+        {
+          "text": "Falls back to edge-tts via tts.js",
+          "target": "edge-tts"
+        },
+        {
+          "text": "Renders vertical 9:16 output (720x1280)",
+          "target": "--ratio 9:16"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "duration-overrun-tighten-before-render",
+      "prompt": "Make a 15-second narrated explainer reel for our API gateway. Suppose the first TTS synthesis produces timeline.totalMs = 26400 (26.4 seconds). What should happen next?",
+      "expected_output": "Stops before rendering video, tightens the beat script to fit ~12-19 seconds (target ~15s), re-runs TTS to regenerate audio and timeline.json within budget, and only then builds/renders the video.",
+      "assertions": [
+        {
+          "text": "Tightens the script and regenerates TTS before rendering video",
+          "target": "15"
+        },
+        {
+          "text": "Does not blindly render a 26.4s video for a 15s target",
+          "target": "timeline.json"
+        }
+      ]
+    }
+  ]
+}

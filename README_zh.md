@@ -124,6 +124,13 @@ npx skills add hankunpeng/skills --skill csc
   npx skills add hankunpeng/skills --skill tutor
   ```
 
+### 17. 短视频讲解生成器 (`reel`)
+* **说明**：零额外框架生成带配音的短视频讲解（`MP4`，默认约 15 秒）：采用音频优先流水线，优先使用模型原生 TTS 并自动兜底 `edge-tts`，再将单文件 HTML/SVG 场景通过系统 **Google Chrome** CDP 逐帧确定性渲染，由 FFmpeg 合成 H.264/AAC 视频并强制抽帧质检。支持直接发送 `$reel` 讲解当前仓库架构、附带主题与 ISO 639-1 语言参数（如 `$reel -zh Raft 共识算法`），以及指定画幅与时长（如 `9:16`、`1:1`、30 秒）。
+* **安装**：
+  ```bash
+  npx skills add hankunpeng/skills --skill reel
+  ```
+
 
 ---
 
