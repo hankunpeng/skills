@@ -16,7 +16,7 @@ This repository contains the following skills:
   ```
 
 ### 2. Semantic Version Recommender (`svr`)
-* **Description**: Intelligently analyze code changes, API contract diffs, and commit history to recommend the next Semantic Version (SemVer MAJOR, MINOR, or PATCH) with concrete rationales and breaking change detection.
+* **Description**: Intelligently analyze code changes, API contract diffs, and commit history to recommend the next Semantic Version (SemVer 2.0.0 MAJOR, MINOR, or PATCH) with concrete rationales and breaking change detection. Outputs bare 3-segment SemVer by default (`$svr`), with optional second-precision build-metadata timestamps (`MAJOR.MINOR.PATCH+YYYYMMDDHHmmss`) via `-t` / `--timestamp` (`UTC` by default), `--tz` (e.g., `$svr --tz Asia/Singapore`, `$svr --tz America/Los_Angeles`, `$svr --tz UTC+8`), or `EXTEND.md` (`default_timestamp: 1`, `default_timezone: UTC`), plus `$svr --no-timestamp` to force bare SemVer.
 * **Installation**:
   ```bash
   npx skills add hankunpeng/skills --skill svr

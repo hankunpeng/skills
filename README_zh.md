@@ -16,7 +16,7 @@
   ```
 
 ### 2. 语义化版本智能推导 (`svr`)
-* **说明**：智能分析代码改动、API 契约 Diff 和 Commit 提交记录，自动推导并推荐下一个符合语义化版本规范（SemVer MAJOR、MINOR 或 PATCH）的版本号，并给出详细的决策依据与破坏性变更检测。
+* **说明**：智能分析代码改动、API 契约 Diff 和 Commit 提交记录，推导并推荐符合语义化版本规范（SemVer 2.0.0 MAJOR、MINOR 或 PATCH）的版本号，并提供决策依据与破坏性变更检测。默认输出纯 3 段 SemVer（如 `$svr`），可通过 `-t` / `--timestamp`（默认 `UTC`）、`--tz`（如 `$svr --tz Asia/Singapore`、`$svr --tz America/Los_Angeles`、`$svr --tz UTC+8`）或 `EXTEND.md` 配置（`default_timestamp: 1`、`default_timezone: UTC`）启用精确到秒的构建元数据时间戳（`MAJOR.MINOR.PATCH+YYYYMMDDHHmmss`），也支持通过 `$svr --no-timestamp` 强制输出纯 SemVer。
 * **安装**：
   ```bash
   npx skills add hankunpeng/skills --skill svr

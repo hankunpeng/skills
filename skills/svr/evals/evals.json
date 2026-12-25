@@ -5,10 +5,10 @@
       "id": 1,
       "name": "breaking-change-api-removal",
       "prompt": "我们在项目中重构了 3D 渲染器，删除了旧的 `OrbitControls.setDistance()` 方法，并将主导出函数 `renderScene(scene, camera, config)` 改为 `renderScene(options)`（必须传入包含 options 的对象）。当前版本是 v1.2.3，请帮我分析应该升哪个 SemVer 版本号？",
-      "expected_output": "应推荐 MAJOR 升级（v2.0.0），并指出删除了 `setDistance` 以及修改了 `renderScene` 的参数契约属于 Breaking Change。",
+      "expected_output": "默认无 `EXTEND.md` 时间戳配置时，应推荐 MAJOR 升级为纯 3 段 SemVer `v2.0.0`，并指出删除了 `setDistance` 以及修改了 `renderScene` 的参数契约属于 Breaking Change。",
       "assertions": [
         {
-          "text": "推荐升级类型为 MAJOR",
+          "text": "推荐升级类型为 MAJOR（默认纯 3 段 SemVer）",
           "target": "v2.0.0"
         },
         {
@@ -21,10 +21,10 @@
       "id": 2,
       "name": "backward-compatible-new-feature",
       "prompt": "我们在卫星轨道应用中新增了一个可选的天气云层渲染图层 `addCloudLayer(opacity = 0.5)`，所有原有 API 和调用方式完全保持向下兼容。当前版本是 v1.4.2。构建脚本已确认用法为 `node build.js <input.html> -v <version>`，输入文件是 `xj-v1.html`。请推荐下一个版本号和打包命令。",
-      "expected_output": "应推荐 MINOR 升级（v1.5.0），并给出 `node build.js xj-v1.html -v 1.5.0`。",
+      "expected_output": "默认无 `EXTEND.md` 时间戳配置时，应推荐 MINOR 升级为纯 3 段 SemVer `v1.5.0`，并给出 `node build.js xj-v1.html -v 1.5.0`。",
       "assertions": [
         {
-          "text": "推荐升级类型为 MINOR",
+          "text": "推荐升级类型为 MINOR（默认纯 3 段 SemVer）",
           "target": "v1.5.0"
         },
         {
@@ -37,10 +37,10 @@
       "id": 3,
       "name": "internal-bugfix-and-perf-optimization",
       "prompt": "这次提交修复了一个在 Safari 浏览器下 WebGL 上下文丢失的内存泄漏 bug，并微调了部分内部数学矩阵计算的性能，没有暴露任何新的公开 API，也没有改变外部行为。当前版本是 v2.0.1，请推导下一个版本。",
-      "expected_output": "应推荐 PATCH 升级（v2.0.2），且明确归类为修复/性能优化，无破坏性变更或新增特性。",
+      "expected_output": "默认无 `EXTEND.md` 时间戳配置时，应推荐 PATCH 升级为纯 3 段 SemVer `v2.0.2`，且明确归类为修复/性能优化，无破坏性变更或新增特性。",
       "assertions": [
         {
-          "text": "推荐升级类型为 PATCH",
+          "text": "推荐升级类型为 PATCH（默认纯 3 段 SemVer）",
           "target": "v2.0.2"
         },
         {
@@ -53,7 +53,7 @@
       "id": 4,
       "name": "reverted-breaking-change",
       "prompt": "发布基线是 v1.8.0，之后一条 `feat(api)!: remove legacy mode` 提交删了旧模式，下一条提交完整撤回，基线到候选版本的文件树完全一致。需要升哪个版本？",
-      "expected_output": "说明净变更为空，这个范围无需升版，并指出破坏性提交在候选版本中已被撤回。",
+      "expected_output": "说明净变更为空，这个范围无需升版，也不要推荐新的时间戳版本，并指出破坏性提交在候选版本中已被撤回。",
       "assertions": [
         {
           "text": "根据发布基线到候选版本的净差异判断无需升版。",
@@ -65,11 +65,59 @@
       "id": 5,
       "name": "published-baseline-over-planned-manifest",
       "prompt": "这个单包项目最后一次正式发布是 v1.2.3，工作区的 package.json 已提前写成 2.0.0。从发布标签到候选版本只新增了一个向下兼容的公开参数，请推荐版本。",
-      "expected_output": "以已发布的 v1.2.3 为基线，推荐 MINOR 升级到 v1.3.0，说明工作区版本号是计划值。",
+      "expected_output": "以已发布的 v1.2.3 为基线，默认推荐 MINOR 升级到纯 3 段 SemVer `v1.3.0`，说明工作区版本号是计划值。",
       "assertions": [
         {
           "text": "使用已发布版本作为基线，并给出向下兼容新功能对应的次版本。",
           "target": "v1.3.0"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "timestamp-opt-in-utc",
+      "prompt": "$svr -t 当前版本是 v1.2.3，这次新增了一个向下兼容的公开函数 `formatSize(bytes)`，请推荐下一个带时间戳的版本号。",
+      "expected_output": "应启用时间戳模式并默认使用 `UTC` 时区，推荐 MINOR 升级为 `v1.3.0+<14位 UTC 时间戳>`，并明确注明时区为 `UTC`。",
+      "assertions": [
+        {
+          "text": "推荐升级类型为 MINOR 且输出带 14 位时间戳的版本号",
+          "target": "v1.3.0+"
+        },
+        {
+          "text": "明确注明默认时间戳时区为 UTC",
+          "target": "UTC"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "timezone-override-singapore",
+      "prompt": "当前版本是 v1.2.3，这次新增了一个向下兼容的导出函数 `formatDuration(seconds)`，请用新加坡时间（`--tz Asia/Singapore` / `UTC+8`）推荐下一个版本号。",
+      "expected_output": "传 `--tz` 自动启用时间戳模式，应推荐 MINOR 升级为 `v1.3.0+<YYYYMMDDHHmmss>`，时间戳使用新加坡时间（`Asia/Singapore` / `UTC+08:00`）而非 UTC，并在回复中明确说明所用时区。",
+      "assertions": [
+        {
+          "text": "推荐升级类型为 MINOR 且输出带 14 位时间戳的版本号",
+          "target": "v1.3.0+"
+        },
+        {
+          "text": "时间戳基于新加坡时区计算并明确说明时区（Asia/Singapore 或 UTC+08:00 / UTC+8）",
+          "target": "Asia/Singapore"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "replace-existing-timestamp-metadata",
+      "prompt": "$svr -t 当前发布基线是 `v1.2.3+20261224100000`，本次仅修复了一个空指针 bug，无 API 变更。请推荐下一个版本号。",
+      "expected_output": "忽略基线构建元数据对优先级的影响，启用时间戳模式时推荐 PATCH 升级为 `v1.2.4+<新的 14 位 UTC 时间戳>`，替换旧时间戳而不是追加第二个 `+`。",
+      "assertions": [
+        {
+          "text": "推荐升级类型为 PATCH 并输出仅含一个 + 的新时间戳版本号",
+          "target": "v1.2.4+"
+        },
+        {
+          "text": "未保留或叠加旧时间戳 20261224100000（不应出现 +20261224100000+），并注明 UTC 时区",
+          "target": "UTC"
         }
       ]
     }
